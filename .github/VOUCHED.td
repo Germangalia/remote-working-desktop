@@ -1,4 +1,4 @@
-# Vouched contributors for solidtime-desktop.
+# Vouched contributors for remoteworking-desktop.
 #
 # One handle per line, without the leading @, sorted alphabetically.
 # Prefix a handle with - to denounce them, optionally followed by a reason.

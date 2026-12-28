@@ -17,7 +17,7 @@ const isOpen = ref(false)
 const searchTerm = ref('')
 
 const GROUP_CONFIG: { id: DesktopCommandGroup; heading: string }[] = [
-    { id: 'timer', heading: 'Timer' },
+    { id: 'timer', heading: 'Work' },
     { id: 'navigation', heading: 'Navigation' },
     { id: 'organization', heading: 'Organization' },
     { id: 'theme', heading: 'Theme' },

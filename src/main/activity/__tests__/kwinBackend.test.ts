@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 // Mock electron's app module before any imports that use it
 vi.mock('electron', () => ({
     app: {
-        getPath: vi.fn(() => '/tmp/solidtime-test'),
+        getPath: vi.fn(() => '/tmp/rtt-test'),
     },
 }))
 
@@ -183,7 +183,7 @@ describe('buildInterfaceClass', () => {
         vi.mocked(readlink).mockResolvedValue('/usr/bin/firefox')
 
         const InterfaceClass = buildInterfaceClass(mockDbusModule)
-        const instance = new InterfaceClass('io.solidtime.test')
+        const instance = new InterfaceClass('io.remoteworking.test')
 
         const received: WindowInfo[] = []
         instance.setHandler((info: WindowInfo) => received.push(info))
@@ -228,7 +228,7 @@ describe('buildInterfaceClass', () => {
         vi.mocked(readlink).mockRejectedValue(new Error('ENOENT'))
 
         const InterfaceClass = buildInterfaceClass(mockDbusModule)
-        const instance = new InterfaceClass('io.solidtime.test')
+        const instance = new InterfaceClass('io.remoteworking.test')
 
         const received: WindowInfo[] = []
         instance.setHandler((info: WindowInfo) => received.push(info))
@@ -264,7 +264,7 @@ describe('buildInterfaceClass', () => {
         vi.mocked(readlink).mockRejectedValue(new Error('ENOENT'))
 
         const InterfaceClass = buildInterfaceClass(mockDbusModule)
-        const instance = new InterfaceClass('io.solidtime.test')
+        const instance = new InterfaceClass('io.remoteworking.test')
 
         const received: WindowInfo[] = []
         instance.setHandler((info: WindowInfo) => received.push(info))
@@ -297,7 +297,7 @@ describe('buildInterfaceClass', () => {
         })
 
         const InterfaceClass = buildInterfaceClass(mockDbusModule)
-        const instance = new InterfaceClass('io.solidtime.test')
+        const instance = new InterfaceClass('io.remoteworking.test')
 
         const received: WindowInfo[] = []
         instance.setHandler((info: WindowInfo) => received.push(info))
@@ -377,7 +377,7 @@ describe('KWinBackend restart recovery', () => {
     it('reloads only the persistent script after a KWin restart', async () => {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const backend = new KWinBackend() as any
-        backend.persistentScriptPath = '/tmp/solidtime-test/kwin/solidtime-activity.js'
+        backend.persistentScriptPath = '/tmp/rtt-test/kwin/remoteworking-activity.js'
         backend.safeUnload = vi.fn().mockResolvedValue(undefined)
         backend.loadScript = vi.fn().mockResolvedValueOnce(101)
         backend.runScript = vi.fn().mockResolvedValue(undefined)
@@ -385,11 +385,11 @@ describe('KWinBackend restart recovery', () => {
         await backend.reloadPersistent()
 
         expect(backend.safeUnload).toHaveBeenCalledTimes(1)
-        expect(backend.safeUnload).toHaveBeenCalledWith('solidtime-activity')
+        expect(backend.safeUnload).toHaveBeenCalledWith('remoteworking-activity')
         expect(backend.loadScript).toHaveBeenCalledTimes(1)
         expect(backend.loadScript).toHaveBeenCalledWith(
             backend.persistentScriptPath,
-            'solidtime-activity'
+            'remoteworking-activity'
         )
         expect(backend.runScript).toHaveBeenCalledTimes(1)
         expect(backend.runScript).toHaveBeenCalledWith(101)
@@ -425,8 +425,8 @@ describe('KWinBackend sender validation', () => {
         const guard = backend.buildNotifyActiveWindowGuard()
 
         const handled = guard({
-            path: '/io/solidtime/Solidtime/ActivityTracker',
-            interface: 'io.solidtime.Solidtime.ActivityTracker',
+            path: '/io/remoteworking/Remoteworking/ActivityTracker',
+            interface: 'io.remoteworking.Remoteworking.ActivityTracker',
             member: 'NotifyActiveWindow',
             sender: ':1.77',
         })
@@ -450,8 +450,8 @@ describe('KWinBackend sender validation', () => {
         const guard = backend.buildNotifyActiveWindowGuard()
 
         const handled = guard({
-            path: '/io/solidtime/Solidtime/ActivityTracker',
-            interface: 'io.solidtime.Solidtime.ActivityTracker',
+            path: '/io/remoteworking/Remoteworking/ActivityTracker',
+            interface: 'io.remoteworking.Remoteworking.ActivityTracker',
             member: 'NotifyActiveWindow',
             sender: ':1.99',
         })
@@ -459,8 +459,8 @@ describe('KWinBackend sender validation', () => {
         expect(handled).toBe(true)
         expect(backend.dbusModule.Message.newError).toHaveBeenCalledWith(
             {
-                path: '/io/solidtime/Solidtime/ActivityTracker',
-                interface: 'io.solidtime.Solidtime.ActivityTracker',
+                path: '/io/remoteworking/Remoteworking/ActivityTracker',
+                interface: 'io.remoteworking.Remoteworking.ActivityTracker',
                 member: 'NotifyActiveWindow',
                 sender: ':1.99',
             },

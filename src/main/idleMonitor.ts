@@ -313,7 +313,7 @@ async function showIdleDialog(idleStartTime: string, idleEndTime: string, durati
             title: 'Idle Time Detected',
             message: 'You were away from your computer',
             detail: `Idle Duration: ${formattedDuration}\nIdle Start: ${startTime}\nActivity Resumed: ${endTime}\n\nWhat would you like to do with the idle time?`,
-            buttons: ['Keep Idle Time', 'Discard Idle Time', 'Discard & Start New Timer'],
+            buttons: ['Keep Idle Time', 'Discard Idle Time', 'Discard & Start New Entry'],
             defaultId: 0,
             cancelId: 0,
             noLink: true,

@@ -11,8 +11,9 @@ const shouldUploadSourcemaps =
     hasSentryAuthToken &&
     (process.env.CI === 'true' || process.env.SENTRY_UPLOAD === 'true')
 
-// Set SOLIDTIME_DIR to point at your local solidtime repo to use local packages during development.
-// Example: SOLIDTIME_DIR=../solidtime npm run dev
+// The @solidtime/* UI packages are npm dependencies we cannot rename, so local
+// development aliases them from a checkout of the repo they are published from.
+// Set SOLIDTIME_DIR to that checkout. Example: SOLIDTIME_DIR=../solidtime npm run dev
 const solidtimeDir = process.env.SOLIDTIME_DIR
     ? resolve(__dirname, process.env.SOLIDTIME_DIR)
     : undefined
@@ -63,8 +64,10 @@ function getSentryPlugins() {
 
     return [
         sentryVitePlugin({
-            org: 'solidtime',
-            project: 'desktop',
+            // Set SENTRY_ORG / SENTRY_PROJECT to your own Sentry account. Without
+            // an auth token this whole plugin is skipped, so nothing is uploaded.
+            org: process.env.SENTRY_ORG ?? 'remoteworking',
+            project: process.env.SENTRY_PROJECT ?? 'desktop',
         }),
     ]
 }

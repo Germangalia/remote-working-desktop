@@ -204,3 +204,237 @@ export const ruleSuggestionDismissals = sqliteTable(
 )
 
 export type RuleSuggestionDismissal = typeof ruleSuggestionDismissals.$inferSelect
+
+/* ------------------------------------------------------------------------ *
+ * Local API tables
+ *
+ * Remote Working Desktop has no server and no login: the renderer talks
+ * to a loopback HTTP API that runs inside the main process (see
+ * src/main/localApi). These tables back that API, so time entries, projects,
+ * tasks, tags and clients live in the same on-disk SQLite file as the
+ * activity tracking data.
+ * ------------------------------------------------------------------------ */
+
+/**
+ * The one account the app owns. There is no authentication, so a single row
+ * is created on first run and reused for every request.
+ */
+export const localUsers = sqliteTable('local_users', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    email: text('email').notNull().unique(),
+    timezone: text('timezone').notNull(),
+    weekStart: text('week_start').notNull().default('monday'),
+    createdAt: text('created_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+    updatedAt: text('updated_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+})
+
+export type LocalUser = typeof localUsers.$inferSelect
+
+/**
+ * The single personal organization that every local record hangs off.
+ * Field names mirror the wire shape the renderer's composables expect.
+ */
+export const localOrganizations = sqliteTable('local_organizations', {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    isPersonal: integer('is_personal', { mode: 'boolean' }).notNull().default(true),
+    billableRate: integer('billable_rate'),
+    employeesCanSeeBillableRates: integer('employees_can_see_billable_rates', {
+        mode: 'boolean',
+    })
+        .notNull()
+        .default(false),
+    employeesCanManageTasks: integer('employees_can_manage_tasks', { mode: 'boolean' })
+        .notNull()
+        .default(true),
+    preventOverlappingTimeEntries: integer('prevent_overlapping_time_entries', {
+        mode: 'boolean',
+    })
+        .notNull()
+        .default(false),
+    breaksEnabled: integer('breaks_enabled', { mode: 'boolean' }).notNull().default(false),
+    currency: text('currency').notNull().default('EUR'),
+    currencySymbol: text('currency_symbol').notNull().default('€'),
+    numberFormat: text('number_format').notNull().default('point-comma'),
+    currencyFormat: text('currency_format').notNull().default('symbol-after-with-space'),
+    dateFormat: text('date_format').notNull().default('point-separated-d-m-yyyy'),
+    intervalFormat: text('interval_format').notNull().default('hours-minutes-colon-separated'),
+    timeFormat: text('time_format').notNull().default('24-hours'),
+    createdAt: text('created_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+    updatedAt: text('updated_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+})
+
+export type LocalOrganization = typeof localOrganizations.$inferSelect
+
+/**
+ * Membership link between the local user and the local organization. The
+ * renderer picks the first membership when none was stored, so the seed keeps
+ * exactly one row here.
+ */
+export const localMemberships = sqliteTable('local_memberships', {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+        .notNull()
+        .references(() => localUsers.id, { onDelete: 'cascade' }),
+    organizationId: text('organization_id')
+        .notNull()
+        .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+    role: text('role').notNull().default('owner'),
+    isPlaceholder: integer('is_placeholder', { mode: 'boolean' }).notNull().default(false),
+    billableRate: integer('billable_rate'),
+    createdAt: text('created_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+})
+
+export type LocalMembership = typeof localMemberships.$inferSelect
+
+export const projects = sqliteTable(
+    'projects',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        name: text('name').notNull(),
+        color: text('color').notNull().default('#3b82f6'),
+        clientId: text('client_id'),
+        isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
+        billableRate: integer('billable_rate'),
+        isBillable: integer('is_billable', { mode: 'boolean' }).notNull().default(false),
+        estimatedTime: integer('estimated_time'),
+        isPublic: integer('is_public', { mode: 'boolean' }).notNull().default(true),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [index('idx_projects_organization').on(table.organizationId)]
+)
+
+export type Project = typeof projects.$inferSelect
+export type NewProject = typeof projects.$inferInsert
+
+export const tags = sqliteTable(
+    'tags',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        name: text('name').notNull(),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [index('idx_tags_organization').on(table.organizationId)]
+)
+
+export type Tag = typeof tags.$inferSelect
+export type NewTag = typeof tags.$inferInsert
+
+export const tasks = sqliteTable(
+    'tasks',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        projectId: text('project_id')
+            .notNull()
+            .references(() => projects.id, { onDelete: 'cascade' }),
+        name: text('name').notNull(),
+        isDone: integer('is_done', { mode: 'boolean' }).notNull().default(false),
+        estimatedTime: integer('estimated_time'),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [
+        index('idx_tasks_organization').on(table.organizationId),
+        index('idx_tasks_project').on(table.projectId),
+    ]
+)
+
+export type Task = typeof tasks.$inferSelect
+export type NewTask = typeof tasks.$inferInsert
+
+export const clients = sqliteTable(
+    'clients',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        name: text('name').notNull(),
+        isArchived: integer('is_archived', { mode: 'boolean' }).notNull().default(false),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [index('idx_clients_organization').on(table.organizationId)]
+)
+
+export type Client = typeof clients.$inferSelect
+export type NewClient = typeof clients.$inferInsert
+
+/**
+ * Tags are stored as a JSON array of tag ids, which is what the renderer
+ * exchanges over the API.
+ */
+export const timeEntries = sqliteTable(
+    'time_entries',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        userId: text('user_id')
+            .notNull()
+            .references(() => localUsers.id, { onDelete: 'cascade' }),
+        description: text('description'),
+        start: text('start').notNull(), // ISO 8601 UTC timestamp
+        end: text('end'), // Null while the entry is still running
+        duration: integer('duration'), // Seconds; null while running
+        taskId: text('task_id'),
+        projectId: text('project_id'),
+        tags: text('tags')
+            .notNull()
+            .$default(() => '[]'), // JSON array of tag ids
+        billable: integer('billable', { mode: 'boolean' }).notNull().default(false),
+        type: text('type').notNull().default('work'),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [
+        index('idx_time_entries_organization_start').on(table.organizationId, table.start),
+        index('idx_time_entries_user_start').on(table.userId, table.start),
+    ]
+)
+
+export type TimeEntryRow = typeof timeEntries.$inferSelect
+export type NewTimeEntryRow = typeof timeEntries.$inferInsert

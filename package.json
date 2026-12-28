@@ -1,14 +1,14 @@
 {
-    "name": "solidtime",
+    "name": "remoteworking",
     "version": "0.0.70-beta",
-    "description": "Desktop App for solidtime - the modern open-source time tracker",
+    "description": "Remote Working Desktop - track your time from anywhere",
     "main": "./out/main/index.js",
     "author": {
-        "name": "solidtime",
-        "email": "hello@solidtime.io",
-        "url": "https://solidtime.io"
+        "name": "Remote Working",
+        "email": "hello@remoteworking.io",
+        "url": "https://remoteworking.io"
     },
-    "homepage": "https://solidtime.io",
+    "homepage": "https://remoteworking.io",
     "type": "module",
     "scripts": {
         "format": "prettier --write './**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts,vue}'",
@@ -20,7 +20,9 @@
         "start": "electron-vite preview",
         "preview": "electron-vite preview",
         "dev": "electron-vite dev",
+        "predev": "node scripts/patch_dev_bundle.mjs",
         "dev:local": "SOLIDTIME_DIR=../solidtime electron-vite dev",
+        "predev:local": "node scripts/patch_dev_bundle.mjs",
         "build:local": "SOLIDTIME_DIR=../solidtime npm run typecheck && SOLIDTIME_DIR=../solidtime electron-vite build",
         "build": "npm run typecheck && electron-vite build",
         "postinstall": "electron-builder install-app-deps",
@@ -120,5 +122,14 @@
         "@rollup/rollup-linux-x64-gnu": "*",
         "@rollup/rollup-win32-arm64-msvc": "*",
         "@rollup/rollup-win32-x64-msvc": "*"
+    },
+    "allowScripts": {
+        "better-sqlite3": true,
+        "electron": true,
+        "esbuild": true,
+        "@sentry/cli": true,
+        "usocket@0.3.0": true,
+        "vue-demi": true,
+        "electron-winstaller@5.4.0": true
     }
 }

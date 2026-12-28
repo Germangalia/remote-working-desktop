@@ -34,13 +34,13 @@ const DBUS_SERVICE = 'org.freedesktop.DBus'
 const DBUS_PATH = '/org/freedesktop/DBus'
 const DBUS_IFACE = 'org.freedesktop.DBus'
 
-// solidtime DBus addressing constants. These are hardcoded in the KWin JS
-// scripts as well — only one solidtime instance can run at a time (enforced
+// Remote Working Desktop DBus addressing constants. These are hardcoded in
+// the KWin JS scripts as well — only one instance can run at a time (enforced
 // by Electron's requestSingleInstanceLock), so no per-PID suffix is needed.
-const SOLIDTIME_SERVICE = 'io.solidtime.Solidtime.ActivityTracker'
-const SOLIDTIME_OBJECT_PATH = '/io/solidtime/Solidtime/ActivityTracker'
-const SOLIDTIME_INTERFACE = 'io.solidtime.Solidtime.ActivityTracker'
-const SOLIDTIME_PLUGIN_NAME = 'solidtime-activity'
+const RTT_SERVICE = 'io.remoteworking.Remoteworking.ActivityTracker'
+const RTT_OBJECT_PATH = '/io/remoteworking/Remoteworking/ActivityTracker'
+const RTT_INTERFACE = 'io.remoteworking.Remoteworking.ActivityTracker'
+const RTT_PLUGIN_NAME = 'remoteworking-activity'
 
 /**
  * Enriches a window activation with /proc data (exe path, comm, RSS).
@@ -162,8 +162,9 @@ async function enrichWindowMeta(event: KWinWindowEvent): Promise<ProcMeta> {
  *
  * The sandbox blocks DBus by default. The manifest (build/flatpak) grants
  * --talk-name=org.kde.KWin for the calls to org.kde.KWin.Scripting. Owning
- * SOLIDTIME_SERVICE needs no permission because it sits under the Flatpak app
- * ID (io.solidtime.Solidtime), so keep that prefix if the name ever changes.
+ * RTT_SERVICE needs no permission because it sits under the Flatpak app
+ * ID (io.remoteworking.Remoteworking), so keep that prefix if the name
+ * ever changes.
  * The org.freedesktop.DBus bus itself is always reachable.
  *
  * /proc enrichment (used to fill in execName/path/memory) will partially
@@ -214,17 +215,17 @@ export class KWinBackend implements ActivityBackend {
         //    works while the name stays under the app ID — rewrap the error
         //    with a hint to make that case obvious.
         try {
-            await this.bus.requestName(SOLIDTIME_SERVICE, 0)
+            await this.bus.requestName(RTT_SERVICE, 0)
         } catch (err) {
             if (isFlatpak()) {
                 throw new Error(
-                    `Failed to own DBus name "${SOLIDTIME_SERVICE}" inside Flatpak — it must stay under the app ID (${process.env.FLATPAK_ID}) or be granted with --own-name. Underlying error: ${String(err)}`
+                    `Failed to own DBus name "${RTT_SERVICE}" inside Flatpak — it must stay under the app ID (${process.env.FLATPAK_ID}) or be granted with --own-name. Underlying error: ${String(err)}`
                 )
             }
             throw err
         }
         const InterfaceClass = buildInterfaceClass(this.dbusModule)
-        this.iface = new InterfaceClass(SOLIDTIME_INTERFACE) as WindowTrackerInstance
+        this.iface = new InterfaceClass(RTT_INTERFACE) as WindowTrackerInstance
         this.iface.setHandler((info: WindowInfo) => {
             // Deduplicate — the initial startup emission and later
             // captionChanged handlers can re-emit the same window state.
@@ -236,7 +237,7 @@ export class KWinBackend implements ActivityBackend {
             this.last = info
             this.handler?.(info)
         })
-        this.bus.export(SOLIDTIME_OBJECT_PATH, this.iface)
+        this.bus.export(RTT_OBJECT_PATH, this.iface)
 
         // 2. Install sender validation and KWin restart recovery hooks.
         await this.installDbusMonitoring()
@@ -245,15 +246,15 @@ export class KWinBackend implements ActivityBackend {
         const kwinDir = path.join(app.getPath('userData'), 'kwin')
         await fs.mkdir(kwinDir, { recursive: true })
 
-        this.persistentScriptPath = path.join(kwinDir, `${SOLIDTIME_PLUGIN_NAME}.js`)
+        this.persistentScriptPath = path.join(kwinDir, `${RTT_PLUGIN_NAME}.js`)
         await fs.writeFile(this.persistentScriptPath, kwinActivityScript)
 
         // 4. Load + run the persistent script. We first try to unload any
         //    leftover plugin with the same name from a previous crashed run
         //    — loadScript will otherwise return a negative ID.
-        await this.safeUnload(SOLIDTIME_PLUGIN_NAME)
+        await this.safeUnload(RTT_PLUGIN_NAME)
         try {
-            const id = await this.loadScript(this.persistentScriptPath, SOLIDTIME_PLUGIN_NAME)
+            const id = await this.loadScript(this.persistentScriptPath, RTT_PLUGIN_NAME)
             await this.runScript(id)
             this.persistentScriptLoaded = true
         } catch (err) {
@@ -288,13 +289,13 @@ export class KWinBackend implements ActivityBackend {
         }
 
         if (this.persistentScriptLoaded) {
-            await this.safeUnload(SOLIDTIME_PLUGIN_NAME)
+            await this.safeUnload(RTT_PLUGIN_NAME)
             this.persistentScriptLoaded = false
         }
 
         if (this.bus) {
             try {
-                await this.bus.releaseName(SOLIDTIME_SERVICE)
+                await this.bus.releaseName(RTT_SERVICE)
             } catch (err) {
                 logger.debug('Failed to release DBus name:', err)
             }
@@ -381,8 +382,8 @@ export class KWinBackend implements ActivityBackend {
     private buildNotifyActiveWindowGuard(): DBusMethodHandler {
         return (msg: DBusMethodCallMessage): boolean => {
             if (
-                msg.path !== SOLIDTIME_OBJECT_PATH ||
-                msg.interface !== SOLIDTIME_INTERFACE ||
+                msg.path !== RTT_OBJECT_PATH ||
+                msg.interface !== RTT_INTERFACE ||
                 msg.member !== 'NotifyActiveWindow'
             ) {
                 return false
@@ -486,8 +487,8 @@ export class KWinBackend implements ActivityBackend {
     private async reloadPersistent(): Promise<void> {
         if (!this.persistentScriptPath) return
         try {
-            await this.safeUnload(SOLIDTIME_PLUGIN_NAME)
-            const id = await this.loadScript(this.persistentScriptPath, SOLIDTIME_PLUGIN_NAME)
+            await this.safeUnload(RTT_PLUGIN_NAME)
+            const id = await this.loadScript(this.persistentScriptPath, RTT_PLUGIN_NAME)
             await this.runScript(id)
             this.persistentScriptLoaded = true
             logger.info('KWin activity script reloaded after KWin restart')

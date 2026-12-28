@@ -1,8 +1,8 @@
 // Writes a copy of the Flatpak manifest that builds from a local release
 // tarball instead of the GitHub release download, for CI and local tests.
 //
-// Usage: node build/flatpak/use-local-tarball.mjs <solidtime-<arch>.tar.gz>
-// Output: build/flatpak/io.solidtime.Solidtime.local.yml
+// Usage: node build/flatpak/use-local-tarball.mjs <remoteworking-<arch>.tar.gz>
+// Output: build/flatpak/io.remoteworking.Remoteworking.local.yml
 
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -11,14 +11,14 @@ import { fileURLToPath } from 'node:url'
 const tarball = process.argv[2]
 if (!tarball || !existsSync(tarball)) {
     console.error(
-        'Usage: node build/flatpak/use-local-tarball.mjs <path/to/solidtime-<arch>.tar.gz>'
+        'Usage: node build/flatpak/use-local-tarball.mjs <path/to/remoteworking-<arch>.tar.gz>'
     )
     process.exit(1)
 }
 
 const dir = dirname(fileURLToPath(import.meta.url))
-const manifestPath = join(dir, 'io.solidtime.Solidtime.yml')
-const outputPath = join(dir, 'io.solidtime.Solidtime.local.yml')
+const manifestPath = join(dir, 'io.remoteworking.Remoteworking.yml')
+const outputPath = join(dir, 'io.remoteworking.Remoteworking.local.yml')
 
 const lines = readFileSync(manifestPath, 'utf8').split('\n')
 const archiveStart = /^(\s*)- type: archive\s*$/
@@ -38,7 +38,7 @@ for (let i = 0; i < lines.length; i++) {
     if (!replaced) {
         output.push(
             `${indent}- type: archive`,
-            `${indent}  dest: solidtime`,
+            `${indent}  dest: remoteworking`,
             `${indent}  path: ${resolve(tarball)}`
         )
         replaced = true

@@ -21,7 +21,7 @@ const hasDbusSession = !!process.env.DBUS_SESSION_BUS_ADDRESS
 // Mock electron before anything else
 vi.mock('electron', () => ({
     app: {
-        getPath: vi.fn(() => '/tmp/solidtime-dbus-test'),
+        getPath: vi.fn(() => '/tmp/rtt-dbus-test'),
     },
 }))
 
@@ -62,9 +62,9 @@ describe.skipIf(!hasDbusSession)('KWinBackend DBus integration', () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let callerBus: any
 
-    const SERVICE_NAME = 'io.solidtime.Solidtime.ActivityTracker'
-    const OBJECT_PATH = '/io/solidtime/Solidtime/ActivityTracker'
-    const INTERFACE_NAME = 'io.solidtime.Solidtime.ActivityTracker'
+    const SERVICE_NAME = 'io.remoteworking.Remoteworking.ActivityTracker'
+    const OBJECT_PATH = '/io/remoteworking/Remoteworking/ActivityTracker'
+    const INTERFACE_NAME = 'io.remoteworking.Remoteworking.ActivityTracker'
 
     beforeAll(async () => {
         dbusModule = await import('dbus-next')

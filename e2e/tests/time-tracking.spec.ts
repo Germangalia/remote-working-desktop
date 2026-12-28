@@ -6,8 +6,8 @@ test.describe('Time tracking', () => {
         await expect(entry).toBeVisible({ timeout: 10000 })
     })
 
-    test('shows "No timer running" in footer when no active timer', async ({ page }) => {
-        const footer = page.getByText(/no timer running/i)
+    test('shows "No work running" in footer when no active timer', async ({ page }) => {
+        const footer = page.getByText(/no work running/i)
         await expect(footer).toBeVisible({ timeout: 10000 })
     })
 

@@ -4,16 +4,16 @@
 #
 # CI builds it against a local tarball instead (see use-local-tarball.mjs):
 #   npx electron-builder --linux tar.gz --x64 --publish never
-#   node build/flatpak/use-local-tarball.mjs dist/solidtime-x64.tar.gz
+#   node build/flatpak/use-local-tarball.mjs dist/remoteworking-x64.tar.gz
 #   flatpak-builder --user --install --force-clean --install-deps-from=flathub \
-#       .flatpak-build build/flatpak/io.solidtime.Solidtime.local.yml
-app-id: io.solidtime.Solidtime
+#       .flatpak-build build/flatpak/io.remoteworking.Remoteworking.local.yml
+app-id: io.remoteworking.Remoteworking
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
 sdk: org.freedesktop.Sdk
 base: org.electronjs.Electron2.BaseApp
 base-version: '26.08'
-command: solidtime
+command: remoteworking
 separate-locales: false
 finish-args:
     - --share=ipc
@@ -45,67 +45,67 @@ finish-args:
     - --talk-name=org.gnome.Shell.Extensions
     - --filesystem=xdg-data/gnome-shell/extensions/x-win@miniben90.org:create
     # Activity tracking on KDE Plasma: a KWin script reports focus changes
-    # back to solidtime over DBus, on a name under the app ID.
+    # back to the app over DBus, on a name under the app ID.
     - --talk-name=org.kde.KWin
 modules:
-    - name: solidtime
+    - name: remoteworking
       buildsystem: simple
       build-commands:
-          - cp -a solidtime /app/main
+          - cp -a remoteworking /app/main
           # Electron sets CHROME_DESKTOP from package.json's desktopName at
           # startup, so the window's app ID only matches the Flatpak's desktop
           # file once desktopName is set inside the asar.
           - patch-electron-desktop-filename /app/main/resources/app.asar
-          - install -Dm755 solidtime.sh /app/bin/solidtime
-          - install -Dm644 io.solidtime.Solidtime.desktop -t /app/share/applications
-          - install -Dm644 io.solidtime.Solidtime.metainfo.xml -t /app/share/metainfo
+          - install -Dm755 remoteworking.sh /app/bin/remoteworking
+          - install -Dm644 io.remoteworking.Remoteworking.desktop -t /app/share/applications
+          - install -Dm644 io.remoteworking.Remoteworking.metainfo.xml -t /app/share/metainfo
           - |
-              if [ -f io.solidtime.Solidtime.svg ]; then
-                  install -Dm644 io.solidtime.Solidtime.svg -t /app/share/icons/hicolor/scalable/apps
+              if [ -f io.remoteworking.Remoteworking.svg ]; then
+                  install -Dm644 io.remoteworking.Remoteworking.svg -t /app/share/icons/hicolor/scalable/apps
               else
-                  install -Dm644 linux_icon.png /app/share/icons/hicolor/256x256/apps/io.solidtime.Solidtime.png
+                  install -Dm644 linux_icon.png /app/share/icons/hicolor/256x256/apps/io.remoteworking.Remoteworking.png
               fi
       sources:
           - type: archive
             only-arches:
                 - x86_64
-            dest: solidtime
-            url: https://github.com/solidtime-io/solidtime-desktop/releases/download/v0.3.2/solidtime-x64.tar.gz
-            sha256: af05d44fb869eceef747d08e1f140be235c030d0db80c2675e1369b9d9644556
+            dest: remoteworking
+            url: https://github.com/Germangalia/remote-working-desktop/releases/download/v0.3.2/remoteworking-x64.tar.gz
+            sha256: REPLACE_WITH_SHA256_OF_REMOTE_WORKING_X64_TARBALL
             x-checker-data:
                 type: json
-                url: https://api.github.com/repos/solidtime-io/solidtime-desktop/releases/latest
+                url: https://api.github.com/repos/Germangalia/remote-working-desktop/releases/latest
                 version-query: .tag_name | sub("^v"; "")
-                url-query: .assets[] | select(.name == "solidtime-x64.tar.gz") | .browser_download_url
+                url-query: .assets[] | select(.name == "remoteworking-x64.tar.gz") | .browser_download_url
                 timestamp-query: .published_at
                 is-main-source: true
           - type: archive
             only-arches:
                 - aarch64
-            dest: solidtime
-            url: https://github.com/solidtime-io/solidtime-desktop/releases/download/v0.3.2/solidtime-arm64.tar.gz
-            sha256: af9d87896ca6dc8107a2d64b5e8dc74f49a7017e1413b20739276cbad558cf05
+            dest: remoteworking
+            url: https://github.com/Germangalia/remote-working-desktop/releases/download/v0.3.2/remoteworking-arm64.tar.gz
+            sha256: REPLACE_WITH_SHA256_OF_REMOTE_WORKING_ARM64_TARBALL
             x-checker-data:
                 type: json
-                url: https://api.github.com/repos/solidtime-io/solidtime-desktop/releases/latest
+                url: https://api.github.com/repos/Germangalia/remote-working-desktop/releases/latest
                 version-query: .tag_name | sub("^v"; "")
-                url-query: .assets[] | select(.name == "solidtime-arm64.tar.gz") | .browser_download_url
+                url-query: .assets[] | select(.name == "remoteworking-arm64.tar.gz") | .browser_download_url
                 timestamp-query: .published_at
                 is-main-source: true
           - type: file
-            path: io.solidtime.Solidtime.desktop
+            path: io.remoteworking.Remoteworking.desktop
           - type: file
-            path: io.solidtime.Solidtime.metainfo.xml
+            path: io.remoteworking.Remoteworking.metainfo.xml
           - type: file
             path: ../../resources/linux_icon.png
           # Padded icon for Flathub; installed instead of the PNG once added.
           # - type: file
-          #   path: io.solidtime.Solidtime.svg
+          #   path: io.remoteworking.Remoteworking.svg
           - type: script
-            dest-filename: solidtime.sh
+            dest-filename: remoteworking.sh
             commands:
                 # Electron hands the tray icon to the desktop as a file in
                 # TMPDIR; the sandbox's /tmp is private, so use the per-app
                 # runtime dir, which the host can read.
                 - export TMPDIR="$XDG_RUNTIME_DIR/app/$FLATPAK_ID"
-                - exec zypak-wrapper /app/main/solidtime "$@"
+                - exec zypak-wrapper /app/main/remoteworking "$@"

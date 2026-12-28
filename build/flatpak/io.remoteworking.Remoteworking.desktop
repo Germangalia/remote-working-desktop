@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Remote Working Desktop
+GenericName=Time Tracker
+Comment=Track your time from anywhere
+Exec=remoteworking %U
+Icon=io.remoteworking.Remoteworking
+Terminal=false
+Categories=Office;ProjectManagement;
+Keywords=time;tracking;timer;timesheet;remote;
+MimeType=x-scheme-handler/remoteworking;
+StartupWMClass=remoteworking

@@ -1,6 +1,6 @@
-// solidtime KWin activity tracker (persistent script)
+// Remote Working Desktop KWin activity tracker (persistent script)
 //
-// Runs inside KWin and notifies solidtime of focus/title changes over DBus,
+// Runs inside KWin and notifies the app of focus/title changes over DBus,
 // including the currently focused window once at script startup.
 // Loaded via org.kde.KWin.Scripting by the host Electron process.
 //
@@ -13,9 +13,9 @@
 /* global workspace, callDBus */
 
 ;(function () {
-    const SERVICE = 'io.solidtime.Solidtime.ActivityTracker'
-    const OBJECT_PATH = '/io/solidtime/Solidtime/ActivityTracker'
-    const INTERFACE = 'io.solidtime.Solidtime.ActivityTracker'
+    const SERVICE = 'io.remoteworking.Remoteworking.ActivityTracker'
+    const OBJECT_PATH = '/io/remoteworking/Remoteworking/ActivityTracker'
+    const INTERFACE = 'io.remoteworking.Remoteworking.ActivityTracker'
 
     function emit(win) {
         if (!win) return

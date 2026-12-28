@@ -1,8 +1,8 @@
 import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray, nativeTheme } from 'electron'
-import activeTrayIcon from '../../resources/solidtime_trayTemplate@4x.png?asset'
-import inactiveTrayIcon from '../../resources/solidtime_emptyTemplate@4x.png?asset'
-import activeTrayIconInverted from '../../resources/solidtime_trayTemplate_inverted@4x.png?asset'
-import inactiveTrayIconInverted from '../../resources/solidtime_emptyTemplate_inverted@4x.png?asset'
+import activeTrayIcon from '../../resources/remoteworking_trayTemplate@4x.png?asset'
+import inactiveTrayIcon from '../../resources/remoteworking_emptyTemplate@4x.png?asset'
+import activeTrayIconInverted from '../../resources/remoteworking_trayTemplate_inverted@4x.png?asset'
+import inactiveTrayIconInverted from '../../resources/remoteworking_emptyTemplate_inverted@4x.png?asset'
 import { TimeEntry } from '@solidtime/api'
 import dayjs from 'dayjs'
 import duration from 'dayjs/plugin/duration'
@@ -57,7 +57,7 @@ function buildMenu(mainWindow: BrowserWindow, timeEntry: TimeEntry | null) {
             enabled: false,
             visible: !!(isRunning && timeEntry?.description && timeEntry.description !== ''),
         },
-        { label: isRunning ? 'Timer is running' : 'Timer is stopped', enabled: false },
+        { label: isRunning ? 'Work in progress' : 'No work running', enabled: false },
         { type: 'separator' },
         {
             label: 'Show',
@@ -91,7 +91,7 @@ function buildMenu(mainWindow: BrowserWindow, timeEntry: TimeEntry | null) {
 
 export function initializeTray(mainWindow: Electron.BrowserWindow) {
     const tray = new Tray(nativeImage.createFromPath(getIconPath(false)))
-    tray.setToolTip('solidtime')
+    tray.setToolTip('Remote Working Desktop')
     tray.setTitle('')
     tray.setContextMenu(buildMenu(mainWindow, null))
 
@@ -122,7 +122,9 @@ export function registerTrayListeners(tray: Tray, mainWindow: BrowserWindow) {
             const isRunning = isTimerRunning(timeEntry)
             tray.setImage(nativeImage.createFromPath(getIconPath(isRunning)))
             tray.setToolTip(
-                isRunning ? 'solidtime - Timer is running' : 'solidtime - Timer is stopped'
+                isRunning
+                    ? 'Remote Working Desktop - Work in progress'
+                    : 'Remote Working Desktop - No work running'
             )
             if (timerInterval) {
                 clearInterval(timerInterval)

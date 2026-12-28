@@ -1,7 +1,7 @@
 import { test, expect } from '../fixtures/electron-test'
 import { startTimer, stubIdleDialog } from '../fixtures/idle-helpers'
 
-// Coverage for the platform-specific power events from solidtime-desktop#126:
+// Coverage for the platform-specific power events tracked in remoteworking-desktop#126:
 // - macOS fast user switching (user-did-resign-active / user-did-become-active)
 //   must drive the same idle transitions as lock/unlock
 // - OS shutdown (powerMonitor 'shutdown' on Linux/macOS, app 'session-end' on

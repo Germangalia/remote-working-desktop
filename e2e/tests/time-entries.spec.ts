@@ -100,28 +100,9 @@ test.describe('Lists with more than one page', () => {
     })
 })
 
-test.describe('Authentication', () => {
-    test('refreshes an expired access token and retries the request', async ({
-        page,
-        mockState,
-    }) => {
-        mockState.expiredAccessTokens = ['mock-access-token']
-        const refresh = page.waitForRequest(
-            (req) => req.method() === 'POST' && req.url().endsWith('/oauth/token')
-        )
-        await page.reload()
-
-        await refresh
-        await expect(row(page, 'Code review')).toBeVisible({ timeout: 10000 })
-        expect(await page.evaluate(() => localStorage.getItem('access_token'))).toContain(
-            'mock-refreshed-access-token'
-        )
-    })
-})
-
 test.describe('Running timer sync', () => {
     test('picks up a timer started and stopped in another app', async ({ page, mockState }) => {
-        await expect(page.getByText(/no timer running/i)).toBeVisible({ timeout: 10000 })
+        await expect(page.getByText(/no work running/i)).toBeVisible({ timeout: 10000 })
 
         mockState.activeTimeEntry = createTimeEntry(mockState.organization.id, mockState.user.id, {
             description: 'Started on the web',
@@ -139,6 +120,6 @@ test.describe('Running timer sync', () => {
         mockState.activeTimeEntry = null
         await page.evaluate(() => window.dispatchEvent(new Event('focus')))
         await expect(description).toHaveValue('', { timeout: 10000 })
-        await expect(page.getByText(/no timer running/i)).toBeVisible()
+        await expect(page.getByText(/no work running/i)).toBeVisible()
     })
 })

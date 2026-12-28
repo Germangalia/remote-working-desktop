@@ -15,8 +15,8 @@ let readyUpdateAutoInstalls: boolean | null = null
 // it also holds if createWindow() registers the listeners again.
 let installRequested = false
 
-const GITHUB_OWNER = 'solidtime-io'
-const GITHUB_REPO = 'solidtime-desktop'
+const GITHUB_OWNER = 'Germangalia'
+const GITHUB_REPO = 'remote-working-desktop'
 
 export interface ReleaseInfo {
     version: string

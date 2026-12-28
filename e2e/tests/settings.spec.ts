@@ -21,18 +21,12 @@ test.describe('Settings page', () => {
         await expect(heading).toBeVisible({ timeout: 5000 })
     })
 
-    test('shows the logout button', async ({ page }) => {
-        const logoutButton = page.getByText(/logout/i)
-        await expect(logoutButton).toBeVisible()
+    test('says where the account data lives', async ({ page }) => {
+        await expect(page.getByText(/stored on this computer/i)).toBeVisible({ timeout: 5000 })
     })
 
-    test('logout returns to login page', async ({ page }) => {
-        const logoutButton = page.getByText(/logout/i)
-        await logoutButton.click()
-
-        // Should show the login page
-        const loginButton = page.getByText(/log in with solidtime/i)
-        await expect(loginButton).toBeVisible({ timeout: 5000 })
+    test('offers no logout, because there is nothing to log out of', async ({ page }) => {
+        await expect(page.getByText(/logout|sign out/i)).toHaveCount(0)
     })
 
     test('displays preference sections', async ({ page }) => {
@@ -42,7 +36,7 @@ test.describe('Settings page', () => {
     })
 
     test('displays widget toggle', async ({ page }) => {
-        const widgetLabel = page.getByText(/show timetracker widget/i)
+        const widgetLabel = page.getByText(/show work widget/i)
         await expect(widgetLabel).toBeVisible()
     })
 })
@@ -201,7 +195,7 @@ const SWITCHES: {
     stored: (page: Page) => Promise<unknown>
 }[] = [
     {
-        label: 'Group similar time entries',
+        label: 'Group similar sessions',
         defaultOn: true,
         stored: (page) =>
             page.evaluate(() =>
@@ -209,12 +203,12 @@ const SWITCHES: {
             ),
     },
     {
-        label: 'Show Timetracker Widget',
+        label: 'Show Work Widget',
         defaultOn: true,
         stored: (page) => storedSetting(page, 'widgetActivated'),
     },
     {
-        label: 'Show Tray / Menu Bar Timer',
+        label: 'Show Tray / Menu Bar Session',
         defaultOn: true,
         stored: (page) => storedSetting(page, 'trayTimerActivated'),
     },

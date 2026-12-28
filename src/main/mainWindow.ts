@@ -7,8 +7,12 @@ import {
     nativeTheme,
     shell,
 } from 'electron'
-import { is } from '@electron-toolkit/utils'
 import { isE2ETesting } from './env'
+
+/* The window's command line argument that carries the local API base URL.
+   src/preload/main.ts and src/preload/mini.ts read it back out of process.argv;
+   the two bundles are separate, so the string is spelled out in each of them. */
+export const LOCAL_API_ARGUMENT = '--rwd-api='
 
 let mainWindowInstance: BrowserWindow | null = null
 
@@ -30,7 +34,7 @@ export function getMainWindow(): BrowserWindow | null {
     return mainWindowInstance
 }
 
-export function initializeMainWindow(icon: string) {
+export function initializeMainWindow(icon: string, localApiEndpoint?: string) {
     const mainWindow = new BrowserWindow({
         width: 800,
         minWidth: 400,
@@ -45,7 +49,7 @@ export function initializeMainWindow(icon: string) {
             ? { titleBarOverlay: TITLE_BAR_OVERLAY_COLORS[initialOverlayTheme()] }
             : {}),
         autoHideMenuBar: true,
-        ...(process.platform === 'linux' ? { icon } : {}),
+        icon,
         webPreferences: {
             preload: join(__dirname, '../preload/main.mjs'),
             sandbox: false,
@@ -54,6 +58,11 @@ export function initializeMainWindow(icon: string) {
             backgroundThrottling: false,
             // The vite dev server causes CORS issues, so we disable webSecurity in development mode
             webSecurity: process.env.NODE_ENV !== 'development',
+            // The preload script hands this port to the renderer, which points
+            // its API client at it
+            ...(localApiEndpoint
+                ? { additionalArguments: [LOCAL_API_ARGUMENT + localApiEndpoint] }
+                : {}),
         },
     })
 
@@ -93,58 +102,6 @@ export function initializeMainWindow(icon: string) {
     return mainWindow
 }
 
-// Set by the login screen's "use the in-app browser" link; see openLoginWindow
-const IN_APP_LOGIN_WINDOW_NAME = 'solidtime-in-app-login'
-
-let authWindow: BrowserWindow | null = null
-
-/**
- * Open OAuth URLs in an inline BrowserWindow instead of the system browser
- * when the solidtime:// protocol handler can't route back to this process
- * (dev mode, or macOS/Windows installs without a registered handler), or
- * when the user asks for it because the system browser didn't open.
- * The window intercepts the solidtime://oauth/callback redirect and
- * forwards it to the renderer as a deeplink.
- */
-function openAuthWindow(url: string, mainWindow: BrowserWindow): void {
-    // Reuse the window if the user clicks log in again
-    if (authWindow && !authWindow.isDestroyed()) {
-        authWindow.loadURL(url)
-        authWindow.focus()
-        return
-    }
-
-    authWindow = new BrowserWindow({
-        width: 800,
-        height: 700,
-        parent: mainWindow,
-        modal: false,
-        webPreferences: {
-            nodeIntegration: false,
-            contextIsolation: true,
-        },
-    })
-
-    const win = authWindow
-    win.on('closed', () => {
-        if (authWindow === win) authWindow = null
-    })
-    win.loadURL(url)
-
-    // Catch the solidtime:// callback whether it arrives as a navigation or a redirect
-    const forwardCallback = (event: Electron.Event, navUrl: string) => {
-        if (navUrl.startsWith('solidtime://')) {
-            // Without this Chromium also hands the URL to the OS protocol handler,
-            // which delivers the same callback a second time
-            event.preventDefault()
-            mainWindow.webContents.send('openDeeplink', navUrl)
-            win.close()
-        }
-    }
-    win.webContents.on('will-navigate', forwardCallback)
-    win.webContents.on('will-redirect', forwardCallback)
-}
-
 export function registerMainWindowListeners(mainWindow: BrowserWindow) {
     ipcMain.on('startTimer', () => {
         mainWindow.webContents.send('startTimer')
@@ -176,19 +133,10 @@ export function registerMainWindowListeners(mainWindow: BrowserWindow) {
         }
     })
 
+    // Every link the renderer opens belongs to the system browser - there is no
+    // login flow that needs a window of its own.
     mainWindow.webContents.setWindowOpenHandler((details) => {
-        if (
-            details.url.includes('/oauth/authorize') &&
-            (is.dev ||
-                details.frameName === IN_APP_LOGIN_WINDOW_NAME ||
-                // On Linux the check depends on xdg-settings matching our .desktop
-                // name and is unreliable; the login screen's in-app link covers it
-                (process.platform !== 'linux' && !app.isDefaultProtocolClient('solidtime')))
-        ) {
-            openAuthWindow(details.url, mainWindow)
-        } else {
-            shell.openExternal(details.url)
-        }
+        shell.openExternal(details.url)
         return { action: 'deny' }
     })
 }

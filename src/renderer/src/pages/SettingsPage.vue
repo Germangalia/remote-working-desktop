@@ -20,7 +20,6 @@ import {
 import { themeSetting } from '../utils/theme.ts'
 import { groupSimilarTimeEntriesSetting } from '../utils/timeEntryGrouping.ts'
 import { usePreferredColorScheme } from '@vueuse/core'
-import { logout } from '../utils/oauth.ts'
 import {
     isWidgetActivated,
     isTrayTimerActivated,
@@ -39,7 +38,7 @@ import {
     updateReady,
     updateVersion,
 } from '../utils/appUpdate.ts'
-import { useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery } from '@tanstack/vue-query'
 import { getMe } from '../utils/me'
 import {
     useDeleteAllWindowActivitiesMutation,
@@ -49,7 +48,6 @@ import {
     useClearIconCacheMutation,
 } from '../utils/windowActivities.ts'
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { dayjs } from '../utils/dayjs.ts'
 import {
     ArrowPathIcon,
@@ -66,9 +64,7 @@ import ActivityRulesSection from '../components/ActivityRulesSection.vue'
 import GnomeExtensionSetup from '../components/GnomeExtensionSetup.vue'
 import type { XWinExtensionStatus } from '../../../preload/interface'
 
-const router = useRouter()
 const isFlatpak = window.electronAPI.isFlatpak
-const queryClient = useQueryClient()
 const preferredColor = usePreferredColorScheme()
 
 const { data } = useQuery({
@@ -106,6 +102,7 @@ const xWinExtensionStatus = ref<XWinExtensionStatus | null>(null)
 const xWinBusy = ref<'check' | 'install' | 'enable' | null>(null)
 const xWinActionError = ref<string | null>(null)
 const myData = computed(() => data.value?.data)
+const accountInitial = computed(() => myData.value?.name?.trim()?.charAt(0)?.toUpperCase() ?? '?')
 const activityTrackingToggleDisabled = computed(
     () => !activityTrackingSupported.value && !activityTrackingEnabled.value
 )
@@ -187,11 +184,6 @@ function confirmDeleteActivityPeriodsRange() {
         { start: selectedRangeStart.value, end: selectedRangeEnd.value },
         { onSettled: () => (showDeleteActivityPeriodsRangeModal.value = false) }
     )
-}
-
-function onLogoutClick() {
-    logout(queryClient)
-    router.push('/time')
 }
 
 let checkingForUpdateTimeout: ReturnType<typeof setTimeout> | null = null
@@ -438,9 +430,15 @@ watch(activityTrackingEnabled, (enabled) => {
                 <div v-if="myData" class="flex items-center justify-between gap-6 px-4 py-3">
                     <div class="flex min-w-0 items-center gap-3">
                         <img
+                            v-if="myData.profile_photo_url"
                             :src="myData.profile_photo_url"
                             class="h-10 w-10 shrink-0 rounded-full object-cover"
                             alt="Profile image" />
+                        <div
+                            v-else
+                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background text-text-primary text-base font-semibold">
+                            {{ accountInitial }}
+                        </div>
                         <div class="min-w-0">
                             <div class="truncate text-sm font-medium">{{ myData.name }}</div>
                             <div class="truncate text-xs text-muted-foreground">
@@ -448,7 +446,9 @@ watch(activityTrackingEnabled, (enabled) => {
                             </div>
                         </div>
                     </div>
-                    <PrimaryButton @click="onLogoutClick">Logout</PrimaryButton>
+                    <div class="text-xs text-muted-foreground">
+                        Everything is stored on this computer.
+                    </div>
                 </div>
             </SettingsGroup>
 
@@ -470,22 +470,22 @@ watch(activityTrackingEnabled, (enabled) => {
                 </SettingsRow>
                 <SettingsRow
                     as="label"
-                    title="Group similar time entries"
-                    description="Combine entries with the same description and project in the list">
+                    title="Group similar sessions"
+                    description="Combine sessions with the same description and project in the list">
                     <Switch
                         v-model="groupSimilarTimeEntriesSetting"
                         name="group_similar_time_entries" />
                 </SettingsRow>
                 <SettingsRow
                     as="label"
-                    title="Show Timetracker Widget"
-                    description="A small floating window with the running timer">
+                    title="Show Work Widget"
+                    description="A small floating window with the running work session">
                     <Switch v-model="isWidgetActivated" name="remember" />
                 </SettingsRow>
                 <SettingsRow
                     as="label"
-                    title="Show Tray / Menu Bar Timer"
-                    description="The running timer in the system tray or menu bar">
+                    title="Show Tray / Menu Bar Session"
+                    description="The running work session in the system tray or menu bar">
                     <Switch v-model="isTrayTimerActivated" name="tray_timer" />
                 </SettingsRow>
             </SettingsGroup>
@@ -494,7 +494,7 @@ watch(activityTrackingEnabled, (enabled) => {
                 <SettingsRow
                     as="label"
                     title="Enable Idle Detection"
-                    description="Ask what to do with the time you were away while a timer runs">
+                    description="Ask what to do with the time you were away while a work session runs">
                     <Switch v-model="idleDetectionEnabled" name="idleDetection" />
                 </SettingsRow>
                 <!-- Always shown: idle time is left out of activity even without the prompt -->
@@ -670,7 +670,7 @@ watch(activityTrackingEnabled, (enabled) => {
             <SettingsGroup title="Data Management" :icon="CircleStackIcon">
                 <SettingsRow
                     title="Keep activity for"
-                    description="Older window activity and idle history is deleted automatically. Time entries are not affected.">
+                    description="Older window activity and idle history is deleted automatically. Work sessions are not affected.">
                     <Select id="activityRetention" v-model="activityRetentionModel">
                         <SelectTrigger class="w-40" aria-label="Keep activity for">
                             <SelectValue />
@@ -861,12 +861,12 @@ watch(activityTrackingEnabled, (enabled) => {
                         <li>Navigate to <strong>Privacy & Security</strong></li>
                         <li>Select <strong>Screen Recording</strong> from the list on the left</li>
                         <li>
-                            Find <strong>solidtime</strong> in the application list (or add it via
-                            the + button at the bottom)
+                            Find <strong>Remote Working Desktop</strong> in the application list (or
+                            add it via the + button at the bottom)
                         </li>
                         <li>
                             Toggle the switch to enable screen recording for
-                            <strong>solidtime</strong>
+                            <strong>Remote Working Desktop</strong>
                         </li>
                         <li>You may need to restart the application for changes to take effect</li>
                     </ol>

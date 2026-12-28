@@ -152,7 +152,6 @@ export interface IElectronAPI {
     stopTimer: () => void
     startBreak: () => void
     resumeAfterBreak: () => void
-    onOpenDeeplink: (callback: (url: string) => Promise<void>) => void
     onAutoUpdaterError: (callback: (error: string | undefined) => Promise<void>) => void
     onStartTimer: (callback: () => void) => void
     onStopTimer: (callback: () => void) => void
@@ -171,6 +170,14 @@ export interface IElectronAPI {
     getActivityTrackingSupport: () => Promise<{ supported: boolean; reason?: string }>
     /** True inside a Flatpak sandbox, where Flathub handles updates. */
     isFlatpak: boolean
+    /**
+     * Base URL of the API this app runs for itself on 127.0.0.1, or null when the
+     * main process could not start it. Handed to the window as a command line
+     * argument, so it is set before the renderer runs.
+     */
+    localApiEndpoint: string | null
+    /** Same value again, for code that runs before the window got its argument. */
+    getLocalApiEndpoint: () => Promise<string | null>
     getSettings: () => Promise<{ success: boolean; data?: AppSettings; error?: string }>
     updateSettings: (
         settings: Partial<AppSettings>

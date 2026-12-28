@@ -38,9 +38,9 @@ export function createNavigationCommands(navigate: (path: string) => void): Desk
     return [
         {
             id: 'nav-time',
-            label: 'Go to Time',
+            label: 'Go to Work',
             icon: ClockIcon,
-            keywords: ['time', 'tracking', 'entries', 'timesheet'],
+            keywords: ['work', 'task', 'time', 'timesheet'],
             group: 'navigation',
             action: () => navigate('/time'),
             priority: GROUP_PRIORITIES.navigation + 4,
@@ -89,9 +89,9 @@ export function createTimerCommands(
     return [
         {
             id: 'timer-start',
-            label: 'Start Timer',
+            label: 'Start Work',
             icon: PlayIcon,
-            keywords: ['start', 'begin', 'track', 'timer'],
+            keywords: ['start', 'begin', 'track', 'work', 'timer'],
             group: 'timer',
             action: timerActions.startTimer,
             condition: () => !conditions.isActive(),
@@ -99,9 +99,9 @@ export function createTimerCommands(
         },
         {
             id: 'timer-stop',
-            label: 'Stop Timer',
+            label: 'Stop Work',
             icon: StopIcon,
-            keywords: ['stop', 'end', 'finish', 'timer'],
+            keywords: ['stop', 'end', 'finish', 'work', 'timer'],
             group: 'timer',
             action: timerActions.stopTimer,
             condition: conditions.isActive,
@@ -109,7 +109,7 @@ export function createTimerCommands(
         },
         {
             id: 'timer-continue',
-            label: 'Continue Last Time Entry',
+            label: 'Continue Last Session',
             icon: ArrowPathIcon,
             keywords: ['continue', 'repeat', 'restart', 'last', 'previous'],
             group: 'timer',

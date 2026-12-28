@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/vue-query'
  * avoids structured-clone pitfalls.
  */
 
-const CHANNEL_NAME = 'solidtime-query-sync'
+const CHANNEL_NAME = 'remoteworking-query-sync'
 
 interface QuerySyncMessage {
     sender: string

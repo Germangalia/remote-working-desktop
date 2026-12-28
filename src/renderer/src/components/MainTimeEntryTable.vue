@@ -102,7 +102,7 @@ async function resumePreviousWorkAfterBreak() {
     await resumeWorkAfterBreak(timeEntry)
 }
 
-const timeTrackerMode = useStorage<TimeTrackerMode>('solidtime/time-tracker-mode', 'project')
+const timeTrackerMode = useStorage<TimeTrackerMode>('remoteworking/time-tracker-mode', 'project')
 
 function toggleTimeTrackerMode() {
     timeTrackerMode.value = timeTrackerMode.value === 'simple' ? 'project' : 'simple'
@@ -388,7 +388,7 @@ watch(isLoadMoreVisible, async (isVisible) => {
             class="flex flex-col h-full">
             <div class="flex bg-primary border-b border-border-primary">
                 <div class="pl-4 pb-4 pt-4 z-10 w-full top-0 left-0">
-                    <CardTitle title="Time Tracker" :icon="ClockIcon as Component"></CardTitle>
+                    <CardTitle title="Work Tracker" :icon="ClockIcon as Component"></CardTitle>
                     <div class="relative pt-1.5">
                         <TimeTrackerRunningInDifferentOrganizationOverlay
                             v-if="
@@ -529,20 +529,20 @@ watch(isLoadMoreVisible, async (isVisible) => {
                 </TimeEntryGroupedTable>
                 <div v-if="timeEntries && timeEntries.length === 0" class="text-center pt-12">
                     <ClockIcon class="w-8 text-icon-default inline pb-2"></ClockIcon>
-                    <h3 class="text-text-primary font-semibold">No time entries found</h3>
-                    <p class="pb-5 text-muted-foreground">Create your first time entry now!</p>
+                    <h3 class="text-text-primary font-semibold">No work sessions found</h3>
+                    <p class="pb-5 text-muted-foreground">Log your first work session now!</p>
                 </div>
                 <div ref="loadMoreContainer">
                     <div
                         v-if="isFetchingNextPage"
                         class="flex justify-center items-center py-5 text-text-primary font-medium">
                         <LoadingSpinner class="ml-0 mr-0"></LoadingSpinner>
-                        <span class="ml-2"> Loading more time entries... </span>
+                        <span class="ml-2"> Loading more work sessions... </span>
                     </div>
                     <div
                         v-else-if="!hasNextPage && timeEntries && timeEntries.length > 0"
                         class="flex justify-center items-center py-5 text-muted-foreground font-medium">
-                        All time entries are loaded!
+                        All work sessions are loaded!
                     </div>
                 </div>
             </div>

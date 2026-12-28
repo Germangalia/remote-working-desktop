@@ -3,7 +3,7 @@
  *
  * Provides:
  * - `electronApp`: The launched Electron application instance
- * - `page`: The main window's Page object (with API mocks and auth pre-seeded)
+ * - `page`: The main window's Page object (API mocked, membership pre-seeded)
  * - `mockState`: Mutable mock state object for controlling API responses per-test
  */
 
@@ -67,7 +67,9 @@ type ElectronTestFixtures = {
 }
 
 /**
- * Base fixture for authenticated Electron tests.
+ * Base fixture for Electron tests. Nothing is logged in anywhere: the app owns one
+ * account of its own, so the only thing a test has to arrange is which answers the
+ * mocked API gives it.
  */
 export const test = base.extend<ElectronTestFixtures>({
     // eslint-disable-next-line no-empty-pattern
@@ -105,12 +107,11 @@ export const test = base.extend<ElectronTestFixtures>({
                 }
             }
 
-            // 2. Seed localStorage with auth tokens (shared across same-origin windows)
+            // 2. Seed localStorage with the membership the mocks answer with. It is
+            //    shared across same-origin windows, and it is what pins the app to one
+            //    organization instead of whatever a previous run left behind.
             await mainPage.evaluate(
                 (data) => {
-                    localStorage.setItem('access_token', 'mock-access-token')
-                    localStorage.setItem('refresh_token', 'mock-refresh-token')
-                    localStorage.setItem('instance_endpoint', 'https://mock.solidtime.io')
                     localStorage.setItem('currentMembershipId', JSON.stringify(data.membershipId))
                 },
                 { membershipId: state.membership.id }
@@ -119,14 +120,11 @@ export const test = base.extend<ElectronTestFixtures>({
             // 3. Add init scripts ONLY on non-main windows (mini windows).
             //    IMPORTANT: addInitScript on the main page breaks page.route() interception,
             //    causing API mocks to stop working. Only mini windows need it to prevent
-            //    their useStorage initialization from clearing the auth tokens.
+            //    their useStorage initialization from clearing the membership id.
             for (const win of allWindows) {
                 if (win !== mainPage) {
                     await win.addInitScript(
                         (data) => {
-                            localStorage.setItem('access_token', 'mock-access-token')
-                            localStorage.setItem('refresh_token', 'mock-refresh-token')
-                            localStorage.setItem('instance_endpoint', 'https://mock.solidtime.io')
                             localStorage.setItem(
                                 'currentMembershipId',
                                 JSON.stringify(data.membershipId)
@@ -161,45 +159,6 @@ export const test = base.extend<ElectronTestFixtures>({
     page: async ({ electronApp, mockState }, use) => {
         // Depend on mockState so mocks are set up before page is used
         const page = await getMainWindow(electronApp)
-        await use(page)
-    },
-})
-
-/**
- * Fixture for unauthenticated tests (login page, instance settings).
- */
-export const unauthenticatedTest = base.extend<{ electronApp: ElectronApplication; page: Page }>({
-    // eslint-disable-next-line no-empty-pattern
-    electronApp: async ({}, use) => {
-        const userDataDir = createTempUserDataDir()
-        const app = await electron.launch({
-            args: [...(isCI ? ['--no-sandbox'] : []), '--user-data-dir=' + userDataDir, appPath],
-            env: {
-                ...process.env,
-                NODE_ENV: 'test',
-                E2E_TESTING: 'true',
-            },
-        })
-        await use(app)
-        await app.close()
-        cleanupUserDataDir(userDataDir)
-    },
-
-    page: async ({ electronApp }, use) => {
-        const page = await getMainWindow(electronApp)
-        await page.waitForLoadState('domcontentloaded')
-
-        // Ensure no auth tokens are present
-        await page.evaluate(() => {
-            localStorage.removeItem('access_token')
-            localStorage.removeItem('refresh_token')
-            localStorage.removeItem('currentMembershipId')
-        })
-
-        await page.reload()
-        await page.waitForLoadState('domcontentloaded')
-        await page.waitForTimeout(1000)
-
         await use(page)
     },
 })

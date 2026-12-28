@@ -1,8 +1,9 @@
 import { join } from 'path'
 import { app, autoUpdater as nativeAutoUpdater, BrowserWindow, ipcMain } from 'electron'
 import { isE2ETesting } from './env'
+import { LOCAL_API_ARGUMENT } from './mainWindow'
 
-export function initializeMiniWindow(icon: string) {
+export function initializeMiniWindow(icon: string, localApiEndpoint?: string) {
     const miniWindow = new BrowserWindow({
         width: 420,
         height: 32,
@@ -12,10 +13,14 @@ export function initializeMiniWindow(icon: string) {
         resizable: false,
         transparent: true,
         hasShadow: false,
-        ...(process.platform === 'linux' ? { icon } : {}),
+        icon,
         webPreferences: {
             preload: join(__dirname, '../preload/mini.mjs'),
             sandbox: false,
+            // The mini widget tracks time through the same local API as the main window
+            ...(localApiEndpoint
+                ? { additionalArguments: [LOCAL_API_ARGUMENT + localApiEndpoint] }
+                : {}),
         },
     })
     miniWindow.setAutoHideMenuBar(true)

@@ -28,8 +28,6 @@ export interface MockState {
     activeTimeEntry: ReturnType<typeof createTimeEntry> | null
     /** Page size of the project, task, tag and client lists, like the server's PAGINATION_PER_PAGE_DEFAULT */
     perPage: number
-    /** Access tokens the API answers with 401, e.g. to test the token refresh */
-    expiredAccessTokens: string[]
 }
 
 function jsonResponse(route: Route, data: unknown, status = 200) {
@@ -64,6 +62,24 @@ function getPathname(url: string): string {
 }
 
 /**
+ * The app calls the API it runs for itself on 127.0.0.1 (src/main/localApi), so the
+ * loopback hosts are matched by name. Without that the app's own server would answer
+ * the very requests these mocks are meant to control, since route.fallback() lets
+ * them through to a real listener.
+ */
+function isApiRequest(url: string, pathname: string): boolean {
+    try {
+        const { hostname } = new URL(url)
+        if (hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]') {
+            return true
+        }
+    } catch {
+        // Not a parseable absolute URL — fall back to the path check below.
+    }
+    return pathname.includes('/api/v1/')
+}
+
+/**
  * Register API route handlers on a Playwright page.
  * Returns a mutable state object that tests can modify to change mock responses.
  * Pass an existing state to share it across windows (main + mini).
@@ -73,37 +89,18 @@ export async function setupApiMocks(page: Page, sharedState?: MockState): Promis
         ...createDefaultMockData(),
         activeTimeEntry: null,
         perPage: 500,
-        expiredAccessTokens: [],
     }
 
-    // Single catch-all handler for all API and OAuth requests.
+    // Single catch-all handler for every request the windows make.
     // This avoids glob pattern issues with query parameters.
     await page.route('**/*', (route) => {
         const url = route.request().url()
         const method = route.request().method()
         const pathname = getPathname(url)
 
-        // Only intercept API and OAuth requests
-        if (!pathname.includes('/api/v1/') && !pathname.includes('/oauth/')) {
+        // Only intercept the app's own API requests - everything else is left alone
+        if (!isApiRequest(url, pathname)) {
             return route.fallback()
-        }
-
-        const authorization = route.request().headers()['authorization'] ?? ''
-        if (
-            pathname.includes('/api/v1/') &&
-            state.expiredAccessTokens.some((token) => authorization === `Bearer ${token}`)
-        ) {
-            return jsonResponse(route, { message: 'Unauthenticated.' }, 401)
-        }
-
-        // POST /oauth/token (token refresh)
-        if (pathname.endsWith('/oauth/token') && method === 'POST') {
-            return jsonResponse(route, {
-                access_token: 'mock-refreshed-access-token',
-                refresh_token: 'mock-refreshed-refresh-token',
-                token_type: 'Bearer',
-                expires_in: 3600,
-            })
         }
 
         // GET /api/v1/users/me/time-entries/active

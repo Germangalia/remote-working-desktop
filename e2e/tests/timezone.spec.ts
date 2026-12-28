@@ -33,8 +33,8 @@ test.describe('Account timezone application', () => {
             })
         })
 
-        // Re-bootstrap cold: the vue-query cache is cleared by the reload while the
-        // seeded auth token persists in localStorage (so we are "logged in").
+        // Re-bootstrap cold: the vue-query cache is cleared by the reload, while the
+        // account this app owns is served again by the mock above.
         await page.reload({ waitUntil: 'domcontentloaded' })
 
         // Give the pre-fix build time to mount the time page and render the entry

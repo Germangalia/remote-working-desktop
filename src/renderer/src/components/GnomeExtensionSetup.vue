@@ -17,9 +17,12 @@ const emit = defineEmits<{
 }>()
 
 const steps = [
-    { title: 'Install the extension', hint: 'GNOME needs it to tell solidtime the active window.' },
+    {
+        title: 'Install the extension',
+        hint: 'GNOME needs it to tell Remote Working Desktop the active window.',
+    },
     { title: 'Log out and back in', hint: 'GNOME only loads new extensions at login.' },
-    { title: 'Turn it on', hint: 'solidtime does this when it starts again.' },
+    { title: 'Turn it on', hint: 'Remote Working Desktop does this when it starts again.' },
 ]
 
 // Index of the step the user is on; earlier steps are done.

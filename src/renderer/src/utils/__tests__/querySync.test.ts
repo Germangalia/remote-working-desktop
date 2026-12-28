@@ -61,7 +61,7 @@ describe('querySync', () => {
         await seedQuery(clientB, ['timeEntries', 'org-1'])
 
         let broadcasts = 0
-        const probe = new BroadcastChannel('solidtime-query-sync')
+        const probe = new BroadcastChannel('remoteworking-query-sync')
         probe.onmessage = () => {
             broadcasts++
         }

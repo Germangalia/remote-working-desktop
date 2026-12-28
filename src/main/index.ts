@@ -1,5 +1,24 @@
-import { app, BrowserWindow, ipcMain, dialog, systemPreferences, desktopCapturer } from 'electron'
+import {
+    app,
+    BrowserWindow,
+    ipcMain,
+    dialog,
+    systemPreferences,
+    desktopCapturer,
+    nativeImage,
+} from 'electron'
 import { join } from 'path'
+
+// Set the app name as early as possible so the macOS menu bar doesn't fall
+// back to "Electron". In dev mode macOS still reads CFBundleName + the bundle
+// icon from node_modules/electron/dist/Electron.app, so a dev-only bundle patch
+// (Info.plist + icns, scripts/patch_dev_bundle.mjs) is what changes the
+// on-screen menu-bar name and icon. The Dock running-app tile labels itself
+// from the executable name (CFBundleExecutable = "Electron"), which we can't
+// rename in dev without breaking the un-packaged detection, so we override the
+// tile label explicitly via app.dock.setTitle below.
+app.setName('Remote Working Desktop')
+
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/linux_icon.png?asset'
 import {
@@ -23,6 +42,7 @@ import { registerAppIconHandlers } from './appIcons'
 import { registerXWinExtensionHandlers } from './xWinExtension'
 import { registerActivityRuleHandlers } from './rules'
 import { getActivityTrackingSupport } from './activityTrackingSupport'
+import { registerLocalApiIpcHandler, startLocalApiServer, stopLocalApiServer } from './localApi'
 import * as Sentry from '@sentry/electron/main'
 import path from 'node:path'
 import { stopIdleMonitoring } from './idleMonitor'
@@ -69,13 +89,15 @@ if (!isFlatpak()) {
 
 // Sentry must be initialized before Electron's ready event. The persisted
 // opt-in is read synchronously below and defaults to disabled.
+// Error reporting stays off until you create your own Sentry project and set
+// SENTRY_DSN — the upstream project's DSN is deliberately not shipped here.
 function initializeSentry(): void {
     Sentry.init({
-        dsn: 'https://cc0104f2ce88d4490bbde2750b6483c4@o4507102829543424.ingest.de.sentry.io/4507783414939728',
+        dsn: process.env.SENTRY_DSN,
     })
 }
 
-if (!isE2ETesting() && getErrorReportingEnabledAtStartup()) {
+if (!isE2ETesting() && process.env.SENTRY_DSN && getErrorReportingEnabledAtStartup()) {
     initializeSentry()
 }
 
@@ -84,25 +106,29 @@ if (!isE2ETesting() && getErrorReportingEnabledAtStartup()) {
 if (process.platform !== 'linux') {
     if (process.defaultApp) {
         if (process.argv.length >= 2) {
-            app.setAsDefaultProtocolClient('solidtime', process.execPath, [
+            app.setAsDefaultProtocolClient('remoteworking', process.execPath, [
                 path.resolve(process.argv[1]),
             ])
         }
     } else {
-        app.setAsDefaultProtocolClient('solidtime')
+        app.setAsDefaultProtocolClient('remoteworking')
     }
 }
 
+/* Set once the local API is up. Each window gets it as a command line argument,
+   which is the only way the preload script knows the port before it runs. */
+let localApiEndpoint: string | null = null
+
 function createWindow(): void {
     // Create the browser window.
-    const mainWindow = initializeMainWindow(icon)
+    const mainWindow = initializeMainWindow(icon, localApiEndpoint ?? undefined)
     registerMainWindowListeners(mainWindow)
     registerDeeplinkListeners(mainWindow)
     if (!isFlatpak()) {
         registerAutoUpdateListeners(mainWindow)
     }
 
-    const miniWindow = initializeMiniWindow(icon)
+    const miniWindow = initializeMiniWindow(icon, localApiEndpoint ?? undefined)
     registerMiniWindowListeners(miniWindow)
 
     const tray = initializeTray(mainWindow)
@@ -128,8 +154,18 @@ app.whenReady().then(async () => {
 
     registerVueDevTools()
 
-    // Set app user model id for windows
-    electronApp.setAppUserModelId('solidtime.desktop')
+    // Set the user model id for Windows taskbar grouping.
+    electronApp.setAppUserModelId('io.remoteworking.desktop')
+
+    // In dev mode the Dock/minimize icon comes from the Electron bundle; override
+    // it with our own so the Dock and window minimize show the app, not Electron.
+    // There is no Electron API to rename the running-app Dock tile label — it
+    // comes from the process/bundle name, which in dev is still "Electron".
+    // Production ships the real "Remote Working Desktop" app bundle, so the
+    // label is correct there. This whole block is dev-only.
+    if (is.dev && process.platform === 'darwin' && app.dock) {
+        app.dock.setIcon(nativeImage.createFromPath(join(__dirname, '../../resources/icon.png')))
+    }
 
     // Run database migrations first
     try {
@@ -167,6 +203,15 @@ app.whenReady().then(async () => {
 
     // IPC test
     ipcMain.on('ping', () => console.log('pong'))
+
+    // The renderer talks to this app's own HTTP API on 127.0.0.1. It is started
+    // before any window opens, so each window can be handed the port.
+    registerLocalApiIpcHandler()
+    try {
+        localApiEndpoint = await startLocalApiServer()
+    } catch (error) {
+        console.error('Failed to start the local API:', error)
+    }
 
     // Register IPC handlers
     registerActivityPeriodListeners()
@@ -286,7 +331,11 @@ async function saveActivePeriodsBeforeQuit(): Promise<void> {
         setTimeout(() => reject(new Error('Save operation timeout after 5 seconds')), 5000)
     })
 
-    const savePromise = Promise.all([stopActivityTracking(), stopIdleMonitoring()])
+    const savePromise = Promise.all([
+        stopActivityTracking(),
+        stopIdleMonitoring(),
+        stopLocalApiServer(),
+    ])
 
     await Promise.race([savePromise, timeoutPromise])
 

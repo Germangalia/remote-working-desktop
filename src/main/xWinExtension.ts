@@ -17,7 +17,7 @@ import { getAppSettings } from './settings'
  * - ready: loaded and enabled
  * - error: GNOME Shell reports an error, or could not be asked
  *
- * After Install, solidtime turns the extension on by itself the first time it
+ * After Install, Remote Working Desktop turns the extension on by itself the first time it
  * finds GNOME Shell has loaded it, so the user only has to log out and back in.
  */
 export type XWinExtensionState = 'missing' | 'restart' | 'disabled' | 'ready' | 'error'
