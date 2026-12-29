@@ -1,10 +1,11 @@
-/* A loopback HTTP API, so the app does not need a server or an account.
+/* A loopback HTTP API, so the app needs no external server.
 
    The renderer talks to Solidtime's REST API through @solidtime/api, and the e2e suite
    intercepts those requests with Playwright's page.route(), which only ever sees real
    network traffic. Both keep working when the main process answers the calls itself on
    127.0.0.1, backed by the same SQLite file the rest of the app already owns. Nothing
-   leaves the machine, and there is nothing to authenticate against. */
+   leaves the machine. Authentication is handled separately by the Google OAuth gate:
+   the local user row this API serves is created from the signed-in Google account. */
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { ipcMain } from 'electron'

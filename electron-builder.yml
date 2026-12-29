@@ -20,10 +20,6 @@ extraResources:
       to: vc_redist.arm64.exe
       filter:
           - '**/*'
-protocols:
-    name: remoteworking
-    schemes:
-        - remoteworking
 win:
     publish:
         - provider: github
@@ -63,11 +59,8 @@ linux:
     desktop:
         entry:
             Name: Remote Working Desktop
-            MimeType: x-scheme-handler/remoteworking
     maintainer: Remote Working Desktop <hello@remoteworking.io>
     category: Utility
-    mimeTypes:
-        - x-scheme-handler/remoteworking
 deb:
     depends:
         - libgtk-3-0 | libgtk-3-0t64

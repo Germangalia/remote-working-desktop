@@ -573,8 +573,8 @@ defineExpose({ openEditor })
         <div class="rounded-lg border border-card-border bg-card-background p-4">
             <div class="mb-4 flex items-start justify-between gap-6">
                 <p class="text-xs text-muted-foreground">
-                    Suggest work sessions from your recorded activity. A rule matches by application,
-                    window title or URL, and all processing happens on this device.
+                    Suggest work sessions from your recorded activity. A rule matches by
+                    application, window title or URL, and all processing happens on this device.
                 </p>
                 <PrimaryButton
                     class="shrink-0"

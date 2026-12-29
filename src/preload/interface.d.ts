@@ -128,6 +128,53 @@ export interface RuleSuggestionsRequest {
 
 export type IpcResult<T> = { success: true; data: T } | { success: false; error: string }
 
+export interface OauthAuthUser {
+    name: string
+    email: string
+    profilePhotoUrl: string | null
+}
+
+export interface OauthAuthStatus {
+    signedIn: boolean
+    signInStarted: boolean
+    /** ISO timestamp the session runs out, or null when not signed in. */
+    sessionExpiresAt: string | null
+    credentialsConfigured: boolean
+    user: OauthAuthUser | null
+    /** Google accepted the account but the one-time code has not been verified yet. */
+    awaiting2FA: boolean
+    /** Whether an authenticator-app secret is enrolled on this machine. */
+    totpConfigured: boolean
+}
+
+/** The client id/secret the user pastes on the sign-in screen. */
+export interface OauthCredentialsInput {
+    clientId: string
+    clientSecret: string
+}
+
+export type OauthCallbackResult = { ok: true; user: OauthAuthUser } | { ok: false; error: string }
+
+export type OauthStartLoginResult = { ok: true } | { ok: false; error: string }
+
+/**
+ * The one-time-code step the sign-in screen shows after Google accepted the
+ * account. `secretBase32` and `qrDataUrl` are only sent on first enrolment;
+ * the stored secret is never returned.
+ */
+export interface TotpEnrollment {
+    configured: boolean
+    accountEmail: string | null
+    secretBase32: string | null
+    qrDataUrl: string | null
+    otpauthUri: string | null
+}
+
+/** The outcome of checking a typed one-time code. */
+export type OtpVerifyResult =
+    | { ok: true; sessionExpiresAt: string }
+    | { ok: false; error: string }
+
 export interface IElectronAPI {
     loadPreferences: () => Promise<void>
     showMainWindow: () => void
@@ -227,6 +274,17 @@ export interface IElectronAPI {
     getXWinExtensionStatus: () => Promise<XWinExtensionStatus>
     installXWinExtension: () => Promise<XWinExtensionActionResult>
     enableXWinExtension: () => Promise<XWinExtensionActionResult>
+    getAuthStatus: () => Promise<IpcResult<OauthAuthStatus>>
+    startLogin: () => Promise<IpcResult<OauthStartLoginResult>>
+    getOauthClientIdHint: () => Promise<IpcResult<string | null>>
+    saveOauthCredentials: (credentials: OauthCredentialsInput) => Promise<IpcResult<null>>
+    verifyOtpCode: (code: string) => Promise<IpcResult<OtpVerifyResult>>
+    getTotpEnrollment: () => Promise<IpcResult<TotpEnrollment>>
+    /** Ends the session now; the sign-in gate comes back on the next push. */
+    signOut: () => Promise<IpcResult<null>>
+    onSessionExpired: (callback: () => void) => void
+    /** The callback fires for every session change; the return value stops it. */
+    onSessionChanged: (callback: (payload: OauthCallbackResult) => void) => () => void
 }
 
 declare global {

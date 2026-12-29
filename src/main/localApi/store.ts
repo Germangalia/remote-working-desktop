@@ -164,7 +164,7 @@ function toWireUser(row: LocalUser) {
         id: row.id,
         name: row.name,
         email: row.email,
-        profile_photo_url: null,
+        profile_photo_url: row.profilePhotoUrl,
         timezone: row.timezone,
         week_start: row.weekStart,
     }

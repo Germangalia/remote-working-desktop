@@ -2,15 +2,19 @@ import { test, expect } from '../fixtures/electron-test'
 
 test.describe('Command palette', () => {
     test('opens with Cmd/Ctrl+K and navigates to the selected page', async ({ page }) => {
+        // Wait for the app to finish mounting: the Cmd+K listener is registered in
+        // App.vue's onMounted, so pressing it too early is dropped by the window.
+        await expect(page.getByTestId('command_palette_button')).toBeVisible()
         await page.keyboard.press('ControlOrMeta+k')
         await expect(page.getByPlaceholder('Type a command or search...')).toBeVisible()
 
         await page.keyboard.type('go to calendar')
-        await page.waitForTimeout(500)
+        // Wait for the filter to surface the option before Enter: pressing Enter
+        // before the list recomputes selects whatever was highlighted pre-filter.
+        await expect(page.getByRole('option', { name: /Go to Calendar/i })).toBeVisible()
         await page.keyboard.press('Enter')
-        await page.waitForTimeout(500)
 
-        expect(page.url()).toContain('#/calendar')
+        await expect(page).toHaveURL(/#\/calendar/)
     })
 
     test('opens from the header button', async ({ page }) => {
@@ -50,13 +54,18 @@ test.describe('Command palette', () => {
     })
 
     test('switches the theme', async ({ page }) => {
+        // Wait for the app to finish mounting (see above) before Cmd+K.
+        await expect(page.getByTestId('command_palette_button')).toBeVisible()
         await page.keyboard.press('ControlOrMeta+k')
         await page.keyboard.type('dark theme')
+        // Wait for the filter to surface the option before Enter (see above).
+        await expect(page.getByRole('option', { name: /Switch to Dark Theme/i })).toBeVisible()
         await page.keyboard.press('Enter')
         await expect(page.locator('html')).toHaveClass(/dark/)
 
         await page.keyboard.press('ControlOrMeta+k')
         await page.keyboard.type('light theme')
+        await expect(page.getByRole('option', { name: /Switch to Light Theme/i })).toBeVisible()
         await page.keyboard.press('Enter')
         await expect(page.locator('html')).not.toHaveClass(/dark/)
     })

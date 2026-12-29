@@ -64,7 +64,8 @@ for (const [key, value] of [
 
 // 2) Re-register the changed bundle with LaunchServices and nudge it to re-read
 //    the plist + icns, so the new identifier/name/icon are used on the next launch.
-const lsregister = '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
+const lsregister =
+    '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister'
 try {
     execSync(`"${lsregister}" -f "${bundle}"`)
 } catch {

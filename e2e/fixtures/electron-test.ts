@@ -67,9 +67,9 @@ type ElectronTestFixtures = {
 }
 
 /**
- * Base fixture for Electron tests. Nothing is logged in anywhere: the app owns one
- * account of its own, so the only thing a test has to arrange is which answers the
- * mocked API gives it.
+ * Base fixture for Electron tests. Under E2E the Google OAuth gate short-circuits to
+ * signed-in, so tests open straight into the app: the only thing a test has to arrange
+ * is which answers the mocked API gives it.
  */
 export const test = base.extend<ElectronTestFixtures>({
     // eslint-disable-next-line no-empty-pattern

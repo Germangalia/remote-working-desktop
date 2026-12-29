@@ -1,15 +1,20 @@
 import { test, expect } from '../fixtures/electron-test'
 
-test.describe('No login', () => {
-    test('opens straight into the app on a fresh profile', async ({ page }) => {
-        // The app owns one local account, so a brand new profile has nothing to sign in to
+test.describe('Authentication gate', () => {
+    test('opens straight into the app under E2E: the OAuth gate short-circuits to signed-in', async ({
+        page,
+    }) => {
+        // Under E2E_TESTING the Google OAuth gate resolves to already-signed-in, so a
+        // brand new profile skips the login screen and lands on the time page.
         await page.waitForURL(/#\/time/, { timeout: 10000 })
         await expect(page.getByText(/no work running/i)).toBeVisible({ timeout: 10000 })
     })
 
-    test('asks for nothing: no sign-in prompt anywhere on the first screen', async ({ page }) => {
-        const body = page.locator('body')
-        await expect(body).not.toContainText(/log in|sign in|oauth|instance settings/i)
+    test('exposes the OAuth authentication surface to the renderer', async ({ page }) => {
+        const status = await page.evaluate(() => window.electronAPI.getAuthStatus())
+        // The gate is bypassed under E2E, but the API the login screen uses must be wired up.
+        expect(status.success).toBe(true)
+        expect(status.success && status.data).toHaveProperty('signedIn')
     })
 
     test('talks to its own API on this computer', async ({ page }) => {

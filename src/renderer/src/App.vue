@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button, CommandPalette, PrimaryButton, time } from '@solidtime/ui'
 import { MagnifyingGlassIcon } from '@heroicons/vue/16/solid'
+import { ArrowRightOnRectangleIcon } from '@heroicons/vue/24/outline'
 import { useCommandPalette } from './utils/useCommandPalette.ts'
 
 declare global {
@@ -30,6 +31,7 @@ import { useLiveTimer } from './utils/liveTimer'
 import { dayjs } from './utils/dayjs'
 import { useStorage } from '@vueuse/core'
 import { useOrganization } from './utils/organization.ts'
+import Login from './pages/Login.vue'
 
 const router = useRouter()
 
@@ -75,7 +77,8 @@ watchEffect(() => {
 })
 
 // Fetch the account this app owns, for the timezone and week start settings.
-// There is no login step: the main process creates the one local account on first start.
+// The account is created by the Google OAuth gate once signed in; under E2E tests
+// the gate short-circuits to signed-in so this resolves to the seed account.
 const {
     data: meResponse,
     isError: meError,
@@ -98,6 +101,44 @@ window.getWeekStartSetting = () => meResponse.value?.data?.week_start || 'monday
 // <keep-alive> will cache it with the fallback for the whole session.
 const isMeLoaded = computed(() => !!meResponse.value?.data)
 
+// Mandatory sign-in gate. Until the four-hour session is live the main window
+// shows the login screen instead of the app; the main process pushes
+// oauth:session-expired when the clock runs out, which drops the user back here.
+const authStatus = ref<{
+    signedIn: boolean
+    signInStarted: boolean
+    sessionExpiresAt: string | null
+    credentialsConfigured: boolean
+    user: { name: string; email: string; profilePhotoUrl: string | null } | null
+    awaiting2FA: boolean
+    totpConfigured: boolean
+} | null>(null)
+const authGateReady = ref(false)
+
+async function refreshAuthStatus(): Promise<void> {
+    const res = await window.electronAPI.getAuthStatus()
+    if (res.success) authStatus.value = res.data
+    authGateReady.value = true
+}
+
+// Sign out from the top bar. The main process ends the session and pushes the
+// gate back to the sign-in screen, so the app itself is replaced by Login.
+const signingOut = ref(false)
+
+async function signOut(): Promise<void> {
+    if (signingOut.value) return
+    signingOut.value = true
+    try {
+        const res = await window.electronAPI.signOut()
+        if (!res.success) {
+            authStatus.value = null
+            await refreshAuthStatus()
+        }
+    } finally {
+        signingOut.value = false
+    }
+}
+
 // Watch timer state and notify main process for idle detection.
 // immediate for already running time entry in local storage
 watch(
@@ -119,6 +160,17 @@ onMounted(async () => {
     await initializeSettings()
 
     initializeAppUpdateState()
+
+    // Mandatory sign-in gate: check the session once, then let the main
+    // process push expiry / state changes back to us.
+    await refreshAuthStatus()
+    window.electronAPI.onSessionExpired(() => {
+        authStatus.value = null
+        refreshAuthStatus()
+    })
+    window.electronAPI.onSessionChanged(() => {
+        refreshAuthStatus()
+    })
 
     // Listen for timer events from mini window / tray
     await listenForBackendEvent('startTimer', () => {
@@ -198,7 +250,10 @@ async function retryMe() {
         v-model:open="isCommandPaletteOpen"
         v-model:searchTerm="commandPaletteSearchTerm"
         :groups="commandPaletteGroups"></CommandPalette>
-    <div class="flex h-screen">
+    <!-- Mandatory sign-in gate. While the four-hour session is not live the
+         main window renders the login screen instead of the whole app. -->
+    <Login v-if="authGateReady && authStatus && !authStatus.signedIn"></Login>
+    <div v-else-if="authGateReady && authStatus && authStatus.signedIn" class="flex h-screen">
         <div class="flex-1 flex flex-col">
             <div
                 class="h-11 w-full bg-background flex items-center"
@@ -219,6 +274,16 @@ async function retryMe() {
                         <MagnifyingGlassIcon class="w-4 h-4"></MagnifyingGlassIcon>
                     </Button>
                     <OrganizationSwitcher></OrganizationSwitcher>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        title="Sign out"
+                        data-testid="sign_out_button"
+                        :disabled="signingOut"
+                        class="h-7 w-7 text-text-tertiary"
+                        @click="signOut">
+                        <ArrowRightOnRectangleIcon class="w-4 h-4"></ArrowRightOnRectangleIcon>
+                    </Button>
                 </div>
                 <div v-if="!isMac" class="flex-1 h-full" style="-webkit-app-region: drag"></div>
             </div>

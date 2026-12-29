@@ -29,7 +29,7 @@ import {
 import { initializeTray, registerTrayListeners } from './tray'
 import { initializeMainWindow, registerMainWindowListeners, getMainWindow } from './mainWindow'
 import { initializeMiniWindow, registerMiniWindowListeners } from './miniWindow'
-import { registerDeeplinkListeners } from './deeplink'
+import { registerSecondInstanceListener } from './secondInstance'
 import { registerVueDevTools } from './devtools'
 import { initializeIdleMonitor } from './idleMonitor'
 import { runMigrations } from './db/migrate'
@@ -43,8 +43,9 @@ import { registerXWinExtensionHandlers } from './xWinExtension'
 import { registerActivityRuleHandlers } from './rules'
 import { getActivityTrackingSupport } from './activityTrackingSupport'
 import { registerLocalApiIpcHandler, startLocalApiServer, stopLocalApiServer } from './localApi'
+import { registerOauthIpcHandlers, armSessionExpiryTimer } from './oauth/ipc'
+import { getAuthStatus } from './oauth/session'
 import * as Sentry from '@sentry/electron/main'
-import path from 'node:path'
 import { stopIdleMonitoring } from './idleMonitor'
 
 import { isE2ETesting, isFlatpak } from './env'
@@ -101,20 +102,6 @@ if (!isE2ETesting() && process.env.SENTRY_DSN && getErrorReportingEnabledAtStart
     initializeSentry()
 }
 
-// On Linux the .desktop file registers the scheme; xdg-settings < 1.2 would
-// also make us the default text/html handler.
-if (process.platform !== 'linux') {
-    if (process.defaultApp) {
-        if (process.argv.length >= 2) {
-            app.setAsDefaultProtocolClient('remoteworking', process.execPath, [
-                path.resolve(process.argv[1]),
-            ])
-        }
-    } else {
-        app.setAsDefaultProtocolClient('remoteworking')
-    }
-}
-
 /* Set once the local API is up. Each window gets it as a command line argument,
    which is the only way the preload script knows the port before it runs. */
 let localApiEndpoint: string | null = null
@@ -123,7 +110,7 @@ function createWindow(): void {
     // Create the browser window.
     const mainWindow = initializeMainWindow(icon, localApiEndpoint ?? undefined)
     registerMainWindowListeners(mainWindow)
-    registerDeeplinkListeners(mainWindow)
+    registerSecondInstanceListener(mainWindow)
     if (!isFlatpak()) {
         registerAutoUpdateListeners(mainWindow)
     }
@@ -174,24 +161,29 @@ app.whenReady().then(async () => {
     } catch (error) {
         console.error('Failed to run migrations:', error)
 
-        // Show error dialog to user
-        const { response } = await dialog.showMessageBox({
-            type: 'error',
-            title: 'Database Initialization Failed',
-            message: 'The application database could not be initialized.',
-            detail: 'This may be due to a corrupted database or insufficient permissions. Would you like to continue anyway? (Some features may not work correctly)',
-            buttons: ['Quit Application', 'Continue Anyway'],
-            defaultId: 0,
-            cancelId: 0,
-        })
+        // Skip dialog in E2E tests to avoid hanging the app
+        if (isE2ETesting()) {
+            console.warn('Migration failed in E2E, continuing anyway.')
+        } else {
+            // Show error dialog to user
+            const { response } = await dialog.showMessageBox({
+                type: 'error',
+                title: 'Database Initialization Failed',
+                message: 'The application database could not be initialized.',
+                detail: 'This may be due to a corrupted database or insufficient permissions. Would you like to continue anyway? (Some features may not work correctly)',
+                buttons: ['Quit Application', 'Continue Anyway'],
+                defaultId: 0,
+                cancelId: 0,
+            })
 
-        if (response === 0) {
-            // User chose to quit
-            app.quit()
-            return
+            if (response === 0) {
+                // User chose to quit
+                app.quit()
+                return
+            }
+            // If response === 1, continue but log warning
+            console.warn('User chose to continue despite migration failure')
         }
-        // If response === 1, continue but log warning
-        console.warn('User chose to continue despite migration failure')
     }
 
     // Default open or close DevTools by F12 in development
@@ -221,6 +213,7 @@ app.whenReady().then(async () => {
     registerAppIconHandlers()
     registerXWinExtensionHandlers()
     registerActivityRuleHandlers()
+    registerOauthIpcHandlers()
 
     // Activity tracking platform support check
     ipcMain.handle('getActivityTrackingSupport', () => getActivityTrackingSupport())
@@ -257,6 +250,12 @@ app.whenReady().then(async () => {
     })
 
     createWindow()
+
+    // Kick the 4-hour session clock so an already-expired session bounces the
+    // window back to the sign-in screen right away, without the renderer polling.
+    getAuthStatus()
+        .then((status) => armSessionExpiryTimer(status.sessionExpiresAt))
+        .catch((error) => console.error('Failed to arm session expiry timer:', error))
 
     // handles shutdowns on windows and makes sure everything is stored
     // and shut down correctly via before-quit

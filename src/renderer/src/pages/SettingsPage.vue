@@ -102,7 +102,58 @@ const xWinExtensionStatus = ref<XWinExtensionStatus | null>(null)
 const xWinBusy = ref<'check' | 'install' | 'enable' | null>(null)
 const xWinActionError = ref<string | null>(null)
 const myData = computed(() => data.value?.data)
-const accountInitial = computed(() => myData.value?.name?.trim()?.charAt(0)?.toUpperCase() ?? '?')
+
+// Google OAuth credentials, stored encrypted by the main process. The renderer
+// only ever sees a masked client-id hint; the secret never crosses IPC.
+const oauthClientIdHint = ref<string | null>(null)
+const showOauthEditor = ref(false)
+const oauthClientId = ref('')
+const oauthClientSecret = ref('')
+const oauthSaving = ref(false)
+const oauthMessage = ref('')
+
+async function loadOauthClientIdHint(): Promise<void> {
+    const res = await window.electronAPI.getOauthClientIdHint()
+    if (res.success) oauthClientIdHint.value = res.data
+}
+
+// Signing out ends the session in the main process, which pushes the gate back
+// to the sign-in screen. Nothing on this computer is deleted, so it is one click.
+const signingOut = ref(false)
+const signOutError = ref('')
+
+async function signOut(): Promise<void> {
+    signingOut.value = true
+    signOutError.value = ''
+    try {
+        const res = await window.electronAPI.signOut()
+        if (!res.success) signOutError.value = res.error
+        // On success the main process pushes the sign-in screen; this page is gone.
+    } finally {
+        signingOut.value = false
+    }
+}
+
+async function saveOauthCredentials(): Promise<void> {
+    oauthSaving.value = true
+    oauthMessage.value = ''
+    try {
+        const res = await window.electronAPI.saveOauthCredentials({
+            clientId: oauthClientId.value.trim(),
+            clientSecret: oauthClientSecret.value.trim(),
+        })
+        if (!res.success) {
+            oauthMessage.value = res.error
+            return
+        }
+        showOauthEditor.value = false
+        oauthClientId.value = ''
+        oauthClientSecret.value = ''
+        await loadOauthClientIdHint()
+    } finally {
+        oauthSaving.value = false
+    }
+}
 const activityTrackingToggleDisabled = computed(
     () => !activityTrackingSupported.value && !activityTrackingEnabled.value
 )
@@ -336,6 +387,9 @@ function confirmDeleteIconCache() {
 onMounted(async () => {
     appVersion.value = await window.electronAPI.getAppVersion()
 
+    // Show the masked Google client id if credentials are already configured.
+    await loadOauthClientIdHint()
+
     // Check platform support for activity tracking
     const support = await window.electronAPI.getActivityTrackingSupport()
     activityTrackingSupported.value = support.supported
@@ -428,26 +482,78 @@ watch(activityTrackingEnabled, (enabled) => {
 
             <SettingsGroup title="Account" :icon="UserCircleIcon">
                 <div v-if="myData" class="flex items-center justify-between gap-6 px-4 py-3">
-                    <div class="flex min-w-0 items-center gap-3">
-                        <img
-                            v-if="myData.profile_photo_url"
-                            :src="myData.profile_photo_url"
-                            class="h-10 w-10 shrink-0 rounded-full object-cover"
-                            alt="Profile image" />
-                        <div
-                            v-else
-                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-background text-text-primary text-base font-semibold">
-                            {{ accountInitial }}
-                        </div>
-                        <div class="min-w-0">
-                            <div class="truncate text-sm font-medium">{{ myData.name }}</div>
-                            <div class="truncate text-xs text-muted-foreground">
-                                {{ myData.email }}
-                            </div>
+                    <!-- No avatar: the app is used by one account on this computer. -->
+                    <div class="min-w-0">
+                        <div class="truncate text-sm font-medium">{{ myData.name }}</div>
+                        <div class="truncate text-xs text-muted-foreground">
+                            {{ myData.email }}
                         </div>
                     </div>
-                    <div class="text-xs text-muted-foreground">
-                        Everything is stored on this computer.
+                    <div class="flex items-center gap-3">
+                        <div class="text-xs text-muted-foreground">
+                            Everything is stored on this computer.
+                        </div>
+                        <SecondaryButton
+                            size="small"
+                            data-testid="account_sign_out_button"
+                            :disabled="signingOut"
+                            @click="signOut">
+                            {{ signingOut ? 'Signing out...' : 'Sign out' }}
+                        </SecondaryButton>
+                    </div>
+                </div>
+                <div v-if="signOutError" class="border-t border-border-primary px-4 py-3">
+                    <div class="text-xs font-medium text-red-500">{{ signOutError }}</div>
+                </div>
+                <div class="border-t border-border-primary px-4 py-3">
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <div class="text-sm font-medium">Google sign-in</div>
+                            <div class="text-xs text-muted-foreground">
+                                <template v-if="oauthClientIdHint">
+                                    Client ID:
+                                    <span class="font-mono">{{ oauthClientIdHint }}</span>
+                                </template>
+                                <template v-else>No Google credentials configured yet.</template>
+                            </div>
+                        </div>
+                        <SecondaryButton size="small" @click="showOauthEditor = !showOauthEditor">
+                            {{ showOauthEditor ? 'Cancel' : 'Edit' }}
+                        </SecondaryButton>
+                    </div>
+                    <div v-if="showOauthEditor" class="mt-4 space-y-3">
+                        <div>
+                            <label
+                                for="oauth-client-id"
+                                class="mb-1.5 block text-sm font-medium text-text-primary">
+                                Client ID
+                            </label>
+                            <TextInput
+                                id="oauth-client-id"
+                                v-model="oauthClientId"
+                                placeholder="123456789-xxxxxxxx.apps.googleusercontent.com" />
+                        </div>
+                        <div>
+                            <label
+                                for="oauth-client-secret"
+                                class="mb-1.5 block text-sm font-medium text-text-primary">
+                                Client Secret
+                            </label>
+                            <TextInput
+                                id="oauth-client-secret"
+                                v-model="oauthClientSecret"
+                                type="password"
+                                placeholder="GOCSPX-…" />
+                        </div>
+                        <p v-if="oauthMessage" class="text-sm text-error">{{ oauthMessage }}</p>
+                        <div class="flex justify-end">
+                            <PrimaryButton
+                                size="sm"
+                                :loading="oauthSaving"
+                                @click="saveOauthCredentials">
+                                Save credentials
+                            </PrimaryButton>
+                        </div>
                     </div>
                 </div>
             </SettingsGroup>

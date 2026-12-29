@@ -208,21 +208,24 @@ export type RuleSuggestionDismissal = typeof ruleSuggestionDismissals.$inferSele
 /* ------------------------------------------------------------------------ *
  * Local API tables
  *
- * Remote Working Desktop has no server and no login: the renderer talks
- * to a loopback HTTP API that runs inside the main process (see
- * src/main/localApi). These tables back that API, so time entries, projects,
+ * Remote Working Desktop runs its loopback HTTP API inside the main process
+ * (see src/main/localApi). Sign-in is a Google OAuth SSO flow (see
+ * src/main/oauth): the account identity is written to these tables after
+ * the user approves Google's consent screen, so time entries, projects,
  * tasks, tags and clients live in the same on-disk SQLite file as the
  * activity tracking data.
  * ------------------------------------------------------------------------ */
 
 /**
- * The one account the app owns. There is no authentication, so a single row
- * is created on first run and reused for every request.
+ * The signed-in account. One row per Google identity: the OAuth flow
+ * upserts it with the profile Google returns (name, email, photo), and
+ * every local request reads from it.
  */
 export const localUsers = sqliteTable('local_users', {
     id: text('id').primaryKey(),
     name: text('name').notNull(),
     email: text('email').notNull().unique(),
+    profilePhotoUrl: text('profile_photo_url'),
     timezone: text('timezone').notNull(),
     weekStart: text('week_start').notNull().default('monday'),
     createdAt: text('created_at')

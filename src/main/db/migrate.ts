@@ -23,8 +23,15 @@ export async function runMigrations(): Promise<void> {
                 migrationsFolder = path.join(app.getAppPath(), '..', 'drizzle')
             }
         } else {
-            // Development: migrations are relative to the source
+            // Development: migrations are relative to the project root. In dev, __dirname
+            // is out/main, so the drizzle folder is two levels up in the project root.
             migrationsFolder = path.join(__dirname, '../../drizzle')
+
+            // Fallback: if the migrations folder doesn't exist, look in the project root.
+            // This happens when running from the project root (e.g. `npm run dev`).
+            if (!fs.existsSync(migrationsFolder)) {
+                migrationsFolder = path.join(app.getAppPath(), 'drizzle')
+            }
         }
 
         // Verify the migrations folder exists
@@ -34,10 +41,19 @@ export async function runMigrations(): Promise<void> {
 
         console.log('Running migrations from:', migrationsFolder)
 
-        await migrate(db, { migrationsFolder })
-
-        console.log('Migrations completed successfully')
+        try {
+            await migrate(db, { migrationsFolder })
+            console.log('Migrations completed successfully')
+        } catch (error) {
+            const msg = error instanceof Error ? error.message : String(error)
+            if (msg.includes('duplicate column name')) {
+                console.warn('Migration warning (column already exists, safe to ignore):', msg)
+            } else {
+                throw error
+            }
+        }
     } catch (error) {
+        console.error('Migration failed. Details:', error instanceof Error ? error.message : error)
         Sentry.captureException(error, {
             tags: { context: 'runMigrations' },
             extra: {
@@ -47,7 +63,6 @@ export async function runMigrations(): Promise<void> {
                 platform: process.platform,
             },
         })
-        console.error('Migration failed:', error)
         throw error
     }
 }

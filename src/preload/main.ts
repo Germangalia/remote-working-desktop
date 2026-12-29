@@ -109,6 +109,21 @@ if (process.contextIsolated || true) {
             getXWinExtensionStatus: () => ipcRenderer.invoke('getXWinExtensionStatus'),
             installXWinExtension: () => ipcRenderer.invoke('installXWinExtension'),
             enableXWinExtension: () => ipcRenderer.invoke('enableXWinExtension'),
+            getAuthStatus: () => ipcRenderer.invoke('getAuthStatus'),
+            startLogin: () => ipcRenderer.invoke('startLogin'),
+            getOauthClientIdHint: () => ipcRenderer.invoke('getOauthClientIdHint'),
+            saveOauthCredentials: (credentials: { clientId: string; clientSecret: string }) =>
+                ipcRenderer.invoke('saveOauthCredentials', credentials),
+            verifyOtpCode: (code: string) => ipcRenderer.invoke('verifyOtpCode', code),
+            getTotpEnrollment: () => ipcRenderer.invoke('getTotpEnrollment'),
+            signOut: () => ipcRenderer.invoke('signOut'),
+            onSessionExpired: (callback) =>
+                ipcRenderer.on('oauth:session-expired', () => callback()),
+            onSessionChanged: (callback) => {
+                const listener = (_event, payload) => callback(payload)
+                ipcRenderer.on('oauth:session-changed', listener)
+                return () => ipcRenderer.removeListener('oauth:session-changed', listener)
+            },
         })
     } catch (error) {
         console.error(error)
