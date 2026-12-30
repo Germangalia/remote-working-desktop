@@ -30,23 +30,31 @@ nsis:
     shortcutName: ${productName}
     uninstallDisplayName: ${productName}
     createDesktopShortcut: always
+# There is no top-level `zip` block in electron-builder 26: the mac zip target
+# inherits `mac.artifactName`, while `dmg` below overrides it for the dmg only.
+# Squirrel.Mac (electron-updater) installs the zip, not the dmg, and MacUpdater
+# picks it by looking for "arm64" in the file URL, so the arch must stay in the
+# name (an arm64 mac must match an arm64 zip, and must never install the x64
+# one when both are listed in latest-mac.yml).
 mac:
     entitlementsInherit: build/entitlements.mac.plist
     target: default
-    extendInfo:
-        - NSCameraUsageDescription: Application requests access to the device's camera.
-        - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-        - NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
-        - NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
-        - NSScreenCaptureUsageDescription: Application requests access to screen recording to track window activity for time tracking purposes.
-    notarize: true
-dmg:
     artifactName: ${name}-${arch}.${ext}
-# Squirrel.Mac (electron-updater) installs the zip, not the dmg. Pin the arch
-# in the name so MacUpdater's arm64 URL filter works on universal-arch builds
-# (an arm64 mac must match an arm64 zip, and never install one when only the
-# x64 one is present).
-zip:
+    extendInfo:
+        NSCameraUsageDescription: Application requests access to the device's camera.
+        NSMicrophoneUsageDescription: Application requests access to the device's microphone.
+        NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
+        NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
+        NSScreenCaptureUsageDescription: Application requests access to the screen to detect idle time.
+    # Notarization is driven by the `afterSign` hook in package.json
+    # (electron-builder-notarize), not by this flag. electron-builder's own
+    # notarize step throws `InvalidConfigurationError` when only some of
+    # APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_ISSUER are present - which is
+    # exactly the case on CI until the Apple API secrets are configured. The hook
+    # prints "Skipping notarization: ..." and returns instead, so the build stays
+    # green and notarizes automatically once the secrets exist.
+    notarize: false
+dmg:
     artifactName: ${name}-${arch}.${ext}
 linux:
     artifactName: ${name}-${arch}.${ext}

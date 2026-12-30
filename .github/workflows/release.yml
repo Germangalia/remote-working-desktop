@@ -91,7 +91,13 @@ jobs:
                   CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
                   API_KEY: ${{ secrets.API_KEY }}
                   APPLE_API_KEY: apple.p8
+                  # The notarizer (electron-builder-notarize, wired as afterSign in
+                  # package.json) reads APPLE_API_KEY / APPLE_API_KEY_ID /
+                  # APPLE_API_KEY_ISSUER. Missing secrets make it print
+                  # "Skipping notarization: ..." and return, so the build stays
+                  # green now and notarizes automatically once the secrets exist.
                   APPLE_API_KEY_ID: ${{ secrets.API_KEY_ID }}
+                  APPLE_API_KEY_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
                   APPLE_API_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
 
             - name: Upload release artifacts
@@ -135,10 +141,16 @@ jobs:
             - name: List downloaded artifacts
               run: find release-artifacts -type f | sort
 
+            # electron-builder names the files by platform, not by arch, except on
+            # Linux: both mac legs write `latest-mac.yml` and both Windows legs write
+            # `latest.yml` (updateInfoBuilder.getArchPrefixForUpdateFile only adds
+            # `-arm64`/`-arm` for Linux). Each file describes only its own arch, so
+            # the two legs must be merged into one before uploading - otherwise the
+            # last upload wins and the other arch's users find no file for them.
             - name: Merge macOS update yml files
               run: |
-                  MAC_YMLS=$(find release-artifacts -name 'latest-*-mac.yml' | sort)
-                  MAC_COUNT=$(echo "$MAC_YMLS" | wc -l)
+                  MAC_YMLS=$(find release-artifacts -name 'latest-mac.yml' | sort)
+                  MAC_COUNT=$(echo "$MAC_YMLS" | grep -c .)
                   if [ "$MAC_COUNT" -ge 2 ]; then
                     echo "Merging $MAC_COUNT latest-mac.yml files"
                     node scripts/merge-update-ymls.js --prefer-arch arm64 merged-latest-mac.yml $MAC_YMLS
@@ -149,8 +161,8 @@ jobs:
 
             - name: Merge Windows update yml files
               run: |
-                  WIN_YMLS=$(find release-artifacts -name 'latest-*.yml' ! -name 'latest-*-mac.yml' ! -name 'latest-linux.yml' ! -name 'latest-linux-*.yml' | sort)
-                  WIN_COUNT=$(echo "$WIN_YMLS" | wc -l)
+                  WIN_YMLS=$(find release-artifacts -name 'latest.yml' | sort)
+                  WIN_COUNT=$(echo "$WIN_YMLS" | grep -c .)
                   if [ "$WIN_COUNT" -ge 2 ]; then
                     echo "Merging $WIN_COUNT latest.yml files"
                     node scripts/merge-update-ymls.js --prefer-arch x64 merged-latest.yml $WIN_YMLS
@@ -172,7 +184,7 @@ jobs:
                   # (latest-linux.yml on x64, latest-linux-arm64.yml on arm64).
                   find release-artifacts -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' \) -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber
-                  find release-artifacts -type f \( -name 'latest-*-mac.yml' -o -name 'latest-*.yml' \) -print0 | \
+                  find release-artifacts -type f \( -name 'latest-mac.yml' -o -name 'latest.yml' -o -name 'latest-linux*.yml' \) -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber
                   for FILE in merged-latest-mac.yml merged-latest.yml; do
                     if [ -f "$FILE" ]; then

@@ -105,7 +105,13 @@ jobs:
                   CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
                   API_KEY: ${{ secrets.API_KEY }}
                   APPLE_API_KEY: apple.p8
+                  # The notarizer (electron-builder-notarize, wired as afterSign in
+                  # package.json) reads APPLE_API_KEY / APPLE_API_KEY_ID /
+                  # APPLE_API_KEY_ISSUER. Missing secrets make it print
+                  # "Skipping notarization: ..." and return, so the build stays
+                  # green now and notarizes automatically once the secrets exist.
                   APPLE_API_KEY_ID: ${{ secrets.API_KEY_ID }}
+                  APPLE_API_KEY_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
                   APPLE_API_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
                   EP_PRE_RELEASE: 'true'
 
@@ -162,10 +168,16 @@ jobs:
                   echo "tag=$TAG" >> "$GITHUB_OUTPUT"
                   echo "tag=$TAG" >> "$GITHUB_STEP_SUMMARY"
 
+            # electron-builder names the files by platform, not by arch, except on
+            # Linux: both mac legs write `latest-mac.yml` and both Windows legs write
+            # `latest.yml` (updateInfoBuilder.getArchPrefixForUpdateFile only adds
+            # `-arm64`/`-arm` for Linux). Each file describes only its own arch, so
+            # the two legs must be merged into one before uploading - otherwise the
+            # last upload wins and the other arch's users find no file for them.
             - name: Merge macOS update yml files
               run: |
-                  MAC_YMLS=$(find beta-release-artifacts -name 'latest-*-mac.yml' | sort)
-                  MAC_COUNT=$(echo "$MAC_YMLS" | wc -l)
+                  MAC_YMLS=$(find beta-release-artifacts -name 'latest-mac.yml' | sort)
+                  MAC_COUNT=$(echo "$MAC_YMLS" | grep -c .)
                   if [ "$MAC_COUNT" -ge 2 ]; then
                     node scripts/merge-update-ymls.js --prefer-arch arm64 merged-latest-mac.yml $MAC_YMLS
                   else
@@ -174,13 +186,33 @@ jobs:
 
             - name: Merge Windows update yml files
               run: |
-                  WIN_YMLS=$(find beta-release-artifacts -name 'latest-*.yml' ! -name 'latest-*-mac.yml' ! -name 'latest-linux.yml' ! -name 'latest-linux-*.yml' | sort)
-                  WIN_COUNT=$(echo "$WIN_YMLS" | wc -l)
+                  WIN_YMLS=$(find beta-release-artifacts -name 'latest.yml' | sort)
+                  WIN_COUNT=$(echo "$WIN_YMLS" | grep -c .)
                   if [ "$WIN_COUNT" -ge 2 ]; then
                     node scripts/merge-update-ymls.js --prefer-arch x64 merged-latest.yml $WIN_YMLS
                   else
                     cp $(echo "$WIN_YMLS" | head -1) merged-latest.yml
                   fi
+
+            # A client inscribed for the beta channel asks for beta[-mac][-arch].yml
+            # first and only falls back to latest*.yml on a 404 (GitHubProvider
+            # .getLatestVersion). electron-builder never writes those names for a
+            # GitHub publish target (computeChannelNames returns [currentChannel]
+            # only), so mirror them here: the fallback keeps working, but the
+            # primary fetch hits and no 404 lands in every beta client's log.
+            - name: Add beta channel update yml copies
+              run: |
+                  for FILE in merged-latest-mac.yml merged-latest.yml; do
+                    if [ -f "$FILE" ]; then
+                      BASE=$(basename "$FILE" | sed 's/^merged-//')
+                      cp "$FILE" "beta${BASE#latest}"
+                    fi
+                  done
+                  for SRC in $(find beta-release-artifacts -type f -name 'latest-linux*.yml' | sort); do
+                    BASE=$(basename "$SRC")
+                    cp "$SRC" "beta${BASE#latest}"
+                  done
+                  ls -1 beta-*.yml
 
             - name: Upload beta prerelease
               env:
@@ -196,12 +228,14 @@ jobs:
                     gh release create "$TAG" --title "$TAG" --prerelease
                   find beta-release-artifacts -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' \) -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber
-                  find beta-release-artifacts -type f \( -name 'latest-*-mac.yml' -o -name 'latest-*.yml' \) -print0 | \
+                  find beta-release-artifacts -type f \( -name 'latest-mac.yml' -o -name 'latest.yml' -o -name 'latest-linux*.yml' \) -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber
-                  for FILE in merged-latest-mac.yml merged-latest.yml; do
+                  for FILE in merged-latest-mac.yml merged-latest.yml beta-mac.yml beta.yml beta-linux.yml beta-linux-arm64.yml; do
                     if [ -f "$FILE" ]; then
+                      # merged-latest-mac.yml is the merged file published under the
+                      # name clients ask for: latest-mac.yml.
                       ASSET_NAME="${FILE#merged-}"
-                      mv "$FILE" "$ASSET_NAME"
+                      [ "$ASSET_NAME" != "$FILE" ] && mv "$FILE" "$ASSET_NAME"
                       gh release upload "$TAG" "$ASSET_NAME" --clobber
                     fi
                   done
