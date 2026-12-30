@@ -274,7 +274,9 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
     const updater = getAutoUpdater()
     updateTargetWindow = mainWindow
     if (autoUpdateIpcRegistered) {
-        log.info(`[updater] update listeners already registered, re-pointing at the new main window`)
+        log.info(
+            `[updater] update listeners already registered, re-pointing at the new main window`
+        )
         return
     }
     autoUpdateIpcRegistered = true
