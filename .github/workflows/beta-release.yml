@@ -217,13 +217,11 @@ jobs:
               with:
                   name: beta-release-mac-${{ matrix.arch }}
                   path: already-built
-              # A leg that never got a runner (or that failed) uploaded nothing, and
-              # downloading a name that does not exist is itself an error this action
-              # reports. Both are expected here, so the step must never fail:
-              # `if-no-files-found` covers an empty artifact and `continue-on-error`
-              # covers a missing one. The file check in the next step is the only
-              # thing that decides.
-              if-no-files-found: ignore
+                  # A leg that never got a runner (or that failed) uploaded nothing, and
+                  # downloading a name that does not exist is itself an error this action
+                  # reports. Both are expected here, so the step must never fail:
+                  # `continue-on-error` covers a missing artifact, and the file check
+                  # in the next step is the only thing that decides.
               continue-on-error: true
 
             - name: Decide whether this arch needs a retry
