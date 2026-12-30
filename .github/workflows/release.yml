@@ -28,7 +28,15 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - os: macos-latest
+                    # Pinned to macos-15 rather than macos-latest: the beta workflow's
+                    # macos-latest leg has been cancelled three runs in a row with
+                    # "The job was not acquired by Runner of type hosted even after
+                    # multiple attempts" and zero steps executed, while the Intel leg on
+                    # macos-15-intel always starts. macos-latest currently resolves to
+                    # the arm64 macOS 26 image, which GitHub lists as a beta image;
+                    # macos-15 is the stable arm64 image in the same pool as the Intel
+                    # one that does get a runner.
+                    - os: macos-15
                       platform: mac
                       arch: arm64
                     - os: macos-15-intel
@@ -163,6 +171,14 @@ jobs:
 
     merge-update-ymls:
         needs: release
+        # A matrix leg that never got a hosted runner is reported as a cancelled
+        # job, and a job in `needs` that is not a success skips this one - so one
+        # unavailable Mac runner used to take the whole release down. The Linux legs
+        # already publish with --publish always, so a partial release exists the
+        # moment they finish; this job's purpose is to complete it, not to gate it.
+        # `!cancelled()` runs it after failed legs (a deliberate cancellation of the
+        # run still stops it), publishing what built and warning about what did not.
+        if: '!cancelled()'
         runs-on: ubuntu-latest
         permissions:
             contents: write

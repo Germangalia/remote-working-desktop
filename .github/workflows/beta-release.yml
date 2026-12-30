@@ -13,7 +13,15 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - os: macos-latest
+                    # Pinned to macos-15 rather than macos-latest: on this repo
+                    # macos-latest has been cancelled three runs in a row with
+                    # "The job was not acquired by Runner of type hosted even after
+                    # multiple attempts" and zero steps executed, while the Intel
+                    # leg on macos-15-intel always starts. macos-latest currently
+                    # resolves to the arm64 macOS 26 image, which GitHub lists as a
+                    # beta image; macos-15 is the stable arm64 one in the same pool
+                    # as the Intel image that does get a runner.
+                    - os: macos-15
                       platform: mac
                       arch: arm64
                     - os: macos-15-intel
@@ -166,6 +174,14 @@ jobs:
 
     merge-update-ymls:
         needs: release
+        # A matrix leg that never got a hosted runner cancels the whole run, which
+        # would cancel this job too and publish nothing at all - including the four
+        # platforms that did build. `!cancelled()` keeps it running for any failure
+        # except a deliberate cancellation of the workflow: it publishes the arches
+        # that exist, and the merge steps above emit a ::warning:: for those that
+        # do not. If no leg produced anything, download-artifact below matches no
+        # artifact and this job fails, which is the right outcome.
+        if: '!cancelled()'
         runs-on: ubuntu-latest
         # The repo default for GITHUB_TOKEN is read-only, so this job has to ask
         # for what it actually does: create a prerelease and upload assets to it.
