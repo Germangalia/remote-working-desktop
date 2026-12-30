@@ -11,6 +11,18 @@ jobs:
     release:
         runs-on: ${{ matrix.os }}
 
+        # GH_TOKEN (a PAT) is what these jobs are written to use, and it is the
+        # better option: a release created with a PAT fires the `release: published`
+        # event that flatpak.yml listens to, while one created with the built-in
+        # GITHUB_TOKEN does not (GitHub does not trigger workflows for actions done
+        # with that token). The explicit request below is the fallback that keeps
+        # `--publish always` and the merged yml upload working before the PAT is
+        # added: the token is read as GH_TOKEN || GITHUB_TOKEN
+        # (electron-publish/out/gitHubPublisher.js:25) and gh does the same, but
+        # both need contents: write, which the repo default does not grant.
+        permissions:
+            contents: write
+
         strategy:
             # One failing platform shouldn't cancel the others mid-build
             fail-fast: false
@@ -152,6 +164,8 @@ jobs:
     merge-update-ymls:
         needs: release
         runs-on: ubuntu-latest
+        permissions:
+            contents: write
         steps:
             - name: Check out Git repository
               uses: actions/checkout@v4
@@ -182,25 +196,32 @@ jobs:
             - name: Merge macOS update yml files
               run: |
                   MAC_YMLS=$(find release-artifacts -name 'latest-mac.yml' | sort)
-                  MAC_COUNT=$(echo "$MAC_YMLS" | grep -c .)
+                  MAC_COUNT=$(echo "$MAC_YMLS" | grep -c . || true)
                   if [ "$MAC_COUNT" -ge 2 ]; then
                     echo "Merging $MAC_COUNT latest-mac.yml files"
                     node scripts/merge-update-ymls.js --prefer-arch arm64 merged-latest-mac.yml $MAC_YMLS
-                  else
+                  elif [ "$MAC_COUNT" -eq 1 ]; then
                     echo "Only one latest-mac.yml found, copying as-is"
                     cp $(echo "$MAC_YMLS" | head -1) merged-latest-mac.yml
+                  else
+                    # A leg can fail for infrastructure reasons (hosted runner never
+                    # acquired the job). Publishing the arches that did build is
+                    # better than publishing nothing.
+                    echo "::warning::no latest-mac.yml in the artifacts - macOS updates not published"
                   fi
 
             - name: Merge Windows update yml files
               run: |
                   WIN_YMLS=$(find release-artifacts -name 'latest.yml' | sort)
-                  WIN_COUNT=$(echo "$WIN_YMLS" | grep -c .)
+                  WIN_COUNT=$(echo "$WIN_YMLS" | grep -c . || true)
                   if [ "$WIN_COUNT" -ge 2 ]; then
                     echo "Merging $WIN_COUNT latest.yml files"
                     node scripts/merge-update-ymls.js --prefer-arch x64 merged-latest.yml $WIN_YMLS
-                  else
+                  elif [ "$WIN_COUNT" -eq 1 ]; then
                     echo "Only one latest.yml found, copying as-is"
                     cp $(echo "$WIN_YMLS" | head -1) merged-latest.yml
+                  else
+                    echo "::warning::no latest.yml in the artifacts - Windows updates not published"
                   fi
 
             - name: Get release tag

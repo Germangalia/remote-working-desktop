@@ -167,6 +167,10 @@ jobs:
     merge-update-ymls:
         needs: release
         runs-on: ubuntu-latest
+        # The repo default for GITHUB_TOKEN is read-only, so this job has to ask
+        # for what it actually does: create a prerelease and upload assets to it.
+        permissions:
+            contents: write
         steps:
             - name: Check out Git repository
               uses: actions/checkout@v4
@@ -209,21 +213,32 @@ jobs:
             - name: Merge macOS update yml files
               run: |
                   MAC_YMLS=$(find beta-release-artifacts -name 'latest-mac.yml' | sort)
-                  MAC_COUNT=$(echo "$MAC_YMLS" | grep -c .)
+                  MAC_COUNT=$(echo "$MAC_YMLS" | grep -c . || true)
                   if [ "$MAC_COUNT" -ge 2 ]; then
+                    echo "Merging $MAC_COUNT latest-mac.yml files"
                     node scripts/merge-update-ymls.js --prefer-arch arm64 merged-latest-mac.yml $MAC_YMLS
-                  else
+                  elif [ "$MAC_COUNT" -eq 1 ]; then
+                    echo "Only one latest-mac.yml found, copying as-is"
                     cp $(echo "$MAC_YMLS" | head -1) merged-latest-mac.yml
+                  else
+                    # A leg can fail for infrastructure reasons (hosted runner never
+                    # acquired the job). Publishing the arches that did build is
+                    # better than publishing nothing.
+                    echo "::warning::no latest-mac.yml in the artifacts - macOS updates not published"
                   fi
 
             - name: Merge Windows update yml files
               run: |
                   WIN_YMLS=$(find beta-release-artifacts -name 'latest.yml' | sort)
-                  WIN_COUNT=$(echo "$WIN_YMLS" | grep -c .)
+                  WIN_COUNT=$(echo "$WIN_YMLS" | grep -c . || true)
                   if [ "$WIN_COUNT" -ge 2 ]; then
+                    echo "Merging $WIN_COUNT latest.yml files"
                     node scripts/merge-update-ymls.js --prefer-arch x64 merged-latest.yml $WIN_YMLS
-                  else
+                  elif [ "$WIN_COUNT" -eq 1 ]; then
+                    echo "Only one latest.yml found, copying as-is"
                     cp $(echo "$WIN_YMLS" | head -1) merged-latest.yml
+                  else
+                    echo "::warning::no latest.yml in the artifacts - Windows updates not published"
                   fi
 
             # A client inscribed for the beta channel asks for beta[-mac][-arch].yml
