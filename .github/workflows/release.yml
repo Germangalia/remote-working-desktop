@@ -169,15 +169,158 @@ jobs:
                       dist/latest.yml
                   if-no-files-found: ignore
 
-    merge-update-ymls:
+    # macOS retry job
+    #
+    # Both macOS legs have been cancelled for run after run with "the job was not
+    # acquired by Runner of type hosted even after multiple attempts": zero steps
+    # execute, no runner is ever attached, so nothing inside the leg can retry -
+    # it never starts. What can work is asking again later. This job begins after
+    # the matrix has finished (a different capacity window, and it queues behind
+    # legs that did get runners), and it rebuilds only the macOS arches whose
+    # artifact is missing. When both mac legs built, the download below finds the
+    # artifact and every later step is skipped, so a healthy run pays only for a
+    # macOS job that does nothing. The build itself also retries three times,
+    # because the failures that are not runner starvation (npm/electron download,
+    # notarization submission) are transient.
+    mac-retry:
         needs: release
+        # Runs whenever the matrix did not finish green - a cancelled leg (runner
+        # starvation), a failed leg, or a leg GitHub marks `skipped` because of
+        # another one's failure. Those are exactly the cases where an arch artifact
+        # can be missing. A fully green matrix skips it: the steps below would
+        # have found nothing to rebuild anyway, so this is the cheap gate.
+        if: ${{ !cancelled() && needs.release.result != 'success' }}
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 90
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: macos-15
+                      arch: arm64
+                    - os: macos-15-intel
+                      arch: x64
+        steps:
+            - name: Check out Git repository
+              uses: actions/checkout@v4
+
+            - name: Look for this arch's macOS artifact
+              id: built
+              uses: actions/download-artifact@v4
+              with:
+                  name: release-mac-${{ matrix.arch }}
+                  path: already-built
+              # A leg that never got a runner (or that failed) uploaded nothing, and
+              # downloading a name that does not exist is itself an error this action
+              # reports. Both are expected here, so the step must never fail:
+              # `if-no-files-found` covers an empty artifact and `continue-on-error`
+              # covers a missing one. The file check in the next step is the only
+              # thing that decides.
+              if-no-files-found: ignore
+              continue-on-error: true
+
+            - name: Decide whether this arch needs a retry
+              id: needed
+              run: |
+                  if [ -n "$(find already-built -type f 2>/dev/null | head -1)" ]; then
+                      echo "needed=false" >> "$GITHUB_OUTPUT"
+                      echo "release-mac-${{ matrix.arch }} is already built - nothing to retry"
+                  else
+                      echo "needed=true" >> "$GITHUB_OUTPUT"
+                      echo "release-mac-${{ matrix.arch }} missing - retrying the macOS ${{ matrix.arch }} build"
+                  fi
+
+            - name: Install Node.js
+              if: steps.needed.outputs.needed == 'true'
+              uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+
+            - name: Set version from tag
+              if: steps.needed.outputs.needed == 'true'
+              shell: bash
+              run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version
+
+            - name: Install dependencies
+              if: steps.needed.outputs.needed == 'true'
+              run: npm install
+
+            - name: Build
+              if: steps.needed.outputs.needed == 'true'
+              run: npm run build
+
+            - name: Configure macOS signing and notarization
+              if: steps.needed.outputs.needed == 'true'
+              shell: bash
+              env:
+                  MAC_CERTS: ${{ secrets.MAC_CERTS }}
+                  MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+                  APPLE_API_KEY_CONTENT: ${{ secrets.API_KEY }}
+                  APPLE_API_KEY_ID_VALUE: ${{ secrets.API_KEY_ID }}
+                  APPLE_API_ISSUER_VALUE: ${{ secrets.API_KEY_ISSUER_ID }}
+              run: |
+                  if [ -n "$MAC_CERTS" ]; then
+                      echo "CSC_LINK=$(printf '%s' "$MAC_CERTS" | tr -d '\n\r')" >> "$GITHUB_ENV"
+                      echo "macOS certificate secret found - signing enabled"
+                  else
+                      echo "MAC_CERTS secret missing - building unsigned"
+                  fi
+                  if [ -n "$MAC_CERTS_PASSWORD" ]; then
+                      echo "CSC_KEY_PASSWORD=$MAC_CERTS_PASSWORD" >> "$GITHUB_ENV"
+                  fi
+                  if [ -n "$MAC_CERTS" ] && [ -n "$APPLE_API_KEY_CONTENT" ] && \
+                     [ -n "$APPLE_API_KEY_ID_VALUE" ] && [ -n "$APPLE_API_ISSUER_VALUE" ]; then
+                      printf '%s' "$APPLE_API_KEY_CONTENT" > apple.p8
+                      echo "APPLE_API_KEY=apple.p8" >> "$GITHUB_ENV"
+                      echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID_VALUE" >> "$GITHUB_ENV"
+                      echo "APPLE_API_KEY_ISSUER=$APPLE_API_ISSUER_VALUE" >> "$GITHUB_ENV"
+                      echo "APPLE_API_ISSUER=$APPLE_API_ISSUER_VALUE" >> "$GITHUB_ENV"
+                      echo "Apple API credentials found - notarization enabled"
+                  else
+                      echo "Apple API secrets incomplete - notarization skipped"
+                  fi
+
+            - name: Run Electron Builder (macOS retry)
+              if: steps.needed.outputs.needed == 'true'
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+              run: |
+                  for ATTEMPT in 1 2 3; do
+                      if npx electron-builder --mac --${{ matrix.arch }} --publish never; then
+                          echo "macOS ${{ matrix.arch }} built on attempt $ATTEMPT"
+                          exit 0
+                      fi
+                      echo "::warning::macOS ${{ matrix.arch }} build failed on attempt $ATTEMPT of 3"
+                      sleep 30
+                  done
+                  exit 1
+
+            - name: Upload retried macOS artifacts
+              if: steps.needed.outputs.needed == 'true'
+              uses: actions/upload-artifact@v4
+              # The same name the matrix leg would have used, and it is only used
+              # when that leg produced nothing - upload-artifact v4 rejects a
+              # duplicate name, which is why the check above matters. The merge
+              # job's `pattern: release-*` picks these up unchanged.
+              with:
+                  name: release-mac-${{ matrix.arch }}
+                  path: |
+                      dist/*.dmg
+                      dist/*.zip
+                      dist/*.blockmap
+                      dist/latest-mac.yml
+                  if-no-files-found: error
+
+    merge-update-ymls:
+        needs: [release, mac-retry]
         # A matrix leg that never got a hosted runner is reported as a cancelled
         # job, and a job in `needs` that is not a success skips this one - so one
         # unavailable Mac runner used to take the whole release down. Every leg
         # builds with --publish never, so this job owns the entire publish: it
         # creates the release when no leg has already, uploads everything, and
-        # still runs after failed legs (a deliberate cancellation of the run
-        # still stops it), publishing what built and warning about what did not.
+        # still runs after failed or retried legs (a deliberate cancellation of the
+        # run still stops it), publishing what built and warning about what did not.
         if: '!cancelled()'
         runs-on: ubuntu-latest
         permissions:
