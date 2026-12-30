@@ -34,7 +34,7 @@ jobs:
 
         steps:
             - name: Check out Git repository
-              uses: actions/checkout@v3
+              uses: actions/checkout@v4
 
             - name: Install system FPM (Linux ARM64)
               if: matrix.platform == 'linux' && matrix.arch == 'arm64'
@@ -44,7 +44,7 @@ jobs:
                   sudo gem install --no-document fpm
 
             - name: Install Node.js
-              uses: actions/setup-node@v3
+              uses: actions/setup-node@v4
               with:
                   node-version: 22
 
@@ -94,25 +94,57 @@ jobs:
                   USE_SYSTEM_FPM: 'true'
                   EP_PRE_RELEASE: 'true'
 
+            # A secret that does not exist yet expands to an empty string, and
+            # electron-builder reads an empty CSC_LINK as "a certificate was
+            # given" (PlatformPackager.getCscLink allows empty on purpose). It then
+            # tries to import "" as a certificate file, resolves it to the project
+            # directory and fails with "<repo root> not a file". So export these
+            # only when the secret is non-empty: signing and notarization switch on
+            # by themselves once the secrets exist, and stay cleanly skipped until
+            # then. Secrets go in as env vars, never interpolated into the script.
+            - name: Configure macOS signing and notarization
+              if: matrix.platform == 'mac'
+              shell: bash
+              env:
+                  MAC_CERTS: ${{ secrets.MAC_CERTS }}
+                  MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+                  APPLE_API_KEY_CONTENT: ${{ secrets.API_KEY }}
+                  APPLE_API_KEY_ID_VALUE: ${{ secrets.API_KEY_ID }}
+                  APPLE_API_ISSUER_VALUE: ${{ secrets.API_KEY_ISSUER_ID }}
+              run: |
+                  if [ -n "$MAC_CERTS" ]; then
+                      # GITHUB_ENV is line-based, so collapse any line breaks the
+                      # base64 secret may carry (decodeCscLinkBase64 ignores them).
+                      echo "CSC_LINK=$(printf '%s' "$MAC_CERTS" | tr -d '\n\r')" >> "$GITHUB_ENV"
+                      echo "macOS certificate secret found - signing enabled"
+                  else
+                      echo "MAC_CERTS secret missing - building unsigned"
+                  fi
+                  if [ -n "$MAC_CERTS_PASSWORD" ]; then
+                      echo "CSC_KEY_PASSWORD=$MAC_CERTS_PASSWORD" >> "$GITHUB_ENV"
+                  fi
+                  # electron-builder-notarize (afterSign in package.json) reads
+                  # APPLE_API_KEY / APPLE_API_KEY_ID / APPLE_API_KEY_ISSUER and
+                  # prints "Skipping notarization: ..." when any is missing. An
+                  # unsigned app cannot be notarized, so gate it on the certificate
+                  # too. APPLE_API_ISSUER is kept as the legacy alias.
+                  if [ -n "$MAC_CERTS" ] && [ -n "$APPLE_API_KEY_CONTENT" ] && \
+                     [ -n "$APPLE_API_KEY_ID_VALUE" ] && [ -n "$APPLE_API_ISSUER_VALUE" ]; then
+                      printf '%s' "$APPLE_API_KEY_CONTENT" > apple.p8
+                      echo "APPLE_API_KEY=apple.p8" >> "$GITHUB_ENV"
+                      echo "APPLE_API_KEY_ID=$APPLE_API_KEY_ID_VALUE" >> "$GITHUB_ENV"
+                      echo "APPLE_API_KEY_ISSUER=$APPLE_API_ISSUER_VALUE" >> "$GITHUB_ENV"
+                      echo "APPLE_API_ISSUER=$APPLE_API_ISSUER_VALUE" >> "$GITHUB_ENV"
+                      echo "Apple API credentials found - notarization enabled"
+                  else
+                      echo "Apple API secrets incomplete - notarization skipped"
+                  fi
+
             - name: Run Electron Builder (macOS)
               if: matrix.platform == 'mac'
-              run: |
-                  echo "$API_KEY" > apple.p8
-                  npx electron-builder --mac --${{ matrix.arch }} --publish never
+              run: npx electron-builder --mac --${{ matrix.arch }} --publish never
               env:
                   GH_TOKEN: ${{ secrets.GH_TOKEN }}
-                  CSC_LINK: ${{ secrets.MAC_CERTS }}
-                  CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
-                  API_KEY: ${{ secrets.API_KEY }}
-                  APPLE_API_KEY: apple.p8
-                  # The notarizer (electron-builder-notarize, wired as afterSign in
-                  # package.json) reads APPLE_API_KEY / APPLE_API_KEY_ID /
-                  # APPLE_API_KEY_ISSUER. Missing secrets make it print
-                  # "Skipping notarization: ..." and return, so the build stays
-                  # green now and notarizes automatically once the secrets exist.
-                  APPLE_API_KEY_ID: ${{ secrets.API_KEY_ID }}
-                  APPLE_API_KEY_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
-                  APPLE_API_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
                   EP_PRE_RELEASE: 'true'
 
             - name: Upload release artifacts
@@ -137,10 +169,10 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - name: Check out Git repository
-              uses: actions/checkout@v3
+              uses: actions/checkout@v4
 
             - name: Install Node.js
-              uses: actions/setup-node@v3
+              uses: actions/setup-node@v4
               with:
                   node-version: 22
 
