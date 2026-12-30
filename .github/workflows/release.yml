@@ -28,18 +28,19 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # Pinned to macos-15 rather than macos-latest: the beta workflow's
-                    # macos-latest leg has been cancelled three runs in a row with
-                    # "The job was not acquired by Runner of type hosted even after
-                    # multiple attempts" and zero steps executed, while the Intel leg on
-                    # macos-15-intel always starts. macos-latest currently resolves to
-                    # the arm64 macOS 26 image, which GitHub lists as a beta image;
-                    # macos-15 is the stable arm64 image in the same pool as the Intel
-                    # one that does get a runner.
-                    - os: macos-15
+                    # Pinned to macos-26 rather than the starved macos-15/macos-15-intel:
+                    # the beta workflow's macos legs have been cancelled run after run
+                    # with "The job was not acquired by Runner of type hosted even after
+                    # multiple attempts" and zero steps executed, while the Linux and
+                    # Windows legs finish in ~5 min. The newer macos-26/macos-26-intel
+                    # pool is used in the hope it has capacity; macos-14 was retired
+                    # from the hosted pool and macos-14-intel never existed. The
+                    # mac-retry job below is the survival mechanism if a leg is still
+                    # not acquired.
+                    - os: macos-26
                       platform: mac
                       arch: arm64
-                    - os: macos-15-intel
+                    - os: macos-26-intel
                       platform: mac
                       arch: x64
                     - os: ubuntu-latest
@@ -196,9 +197,9 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - os: macos-15
+                    - os: macos-26
                       arch: arm64
-                    - os: macos-15-intel
+                    - os: macos-26-intel
                       arch: x64
         steps:
             - name: Check out Git repository

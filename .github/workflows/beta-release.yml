@@ -22,13 +22,15 @@ jobs:
                     # and Windows leg in the same run finished in ~5 min. Standard
                     # hosted runners are free for a public repo, so there is nothing
                     # to pay for; the Free plan also caps concurrent macOS jobs at 5.
-                    # macos-15 stays pinned because macos-latest currently resolves
-                    # to the arm64 macOS 26 image, which GitHub lists as a beta
-                    # image. What makes the run survive is the merge job below.
-                    - os: macos-15
+                    # macos-26/macos-26-intel are pinned (rather than the starved
+                    # macos-15/macos-15-intel) in the hope that the newer hosted pool
+                    # has capacity; macos-14 was retired from the hosted pool and
+                    # macos-14-intel never existed. What makes the run survive is the
+                    # merge job below.
+                    - os: macos-26
                       platform: mac
                       arch: arm64
-                    - os: macos-15-intel
+                    - os: macos-26-intel
                       platform: mac
                       arch: x64
                     - os: ubuntu-latest
@@ -203,9 +205,9 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    - os: macos-15
+                    - os: macos-26
                       arch: arm64
-                    - os: macos-15-intel
+                    - os: macos-26-intel
                       arch: x64
         steps:
             - name: Check out Git repository
