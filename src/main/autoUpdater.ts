@@ -21,6 +21,14 @@ let manualUpdateInFlight = false
 // Periodic re-check handle. Cleared by stopUpdateCheckTimer().
 let periodicCheckTimer: NodeJS.Timeout | null = null
 const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
+// createWindow() runs more than once (macOS "activate" relaunches it after
+// every window was closed), and each call registers the update IPC handlers
+// and the updater event listeners. Registering a second ipcMain handler for
+// the same channel crashes the app, so the ipc layer registers once; the
+// updater events always send to the newest main window held in
+// updateTargetWindow, which each call re-points.
+let autoUpdateIpcRegistered = false
+let updateTargetWindow: Electron.BrowserWindow | null = null
 
 const GITHUB_OWNER = 'Germangalia'
 const GITHUB_REPO = 'remote-working-desktop'
@@ -146,7 +154,13 @@ export function initializeAutoUpdater() {
     // the setting off. The OS-shutdown handlers still call
     // disableInstallOnQuit() so an installer is never spawned during shutdown.
     updater.autoInstallOnAppQuit = true
-    updater.allowDowngrade = true
+    // The automatic checks must never roll a client back to an older release:
+    // e.g. a stable 0.1.0 client switched to the beta channel, whose newest
+    // build is still 0.0.70-beta.N, would otherwise "update" backwards on its
+    // own. The one sanctioned downgrade path is the explicit
+    // "Other versions…" pick in Settings, which re-arms this flag per call
+    // inside downloadVersion() below and restores it afterwards.
+    updater.allowDowngrade = false
     readyUpdateAutoInstalls = null
 
     channelSettingApplied = getAppSettings()
@@ -224,6 +238,11 @@ export function initializeAutoUpdater() {
         if (ymlChannel) {
             updater.channel = ymlChannel
         }
+        // Automatic checks run with allowDowngrade off; this is the explicit
+        // user choice of a specific release, older ones included. Restore the
+        // previous value once the generic feed is put back.
+        const allowDowngradeBefore = updater.allowDowngrade
+        updater.allowDowngrade = true
         updater.setFeedURL({
             provider: 'generic',
             url: `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/${tag}`,
@@ -237,6 +256,7 @@ export function initializeAutoUpdater() {
             log.error(`[updater] downloadVersion(${tag}) failed: ${message}`)
             return { success: false, error: message }
         } finally {
+            updater.allowDowngrade = allowDowngradeBefore
             updater.setFeedURL({
                 provider: 'github',
                 owner: GITHUB_OWNER,
@@ -252,6 +272,12 @@ export function initializeAutoUpdater() {
 
 export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) {
     const updater = getAutoUpdater()
+    updateTargetWindow = mainWindow
+    if (autoUpdateIpcRegistered) {
+        log.info(`[updater] update listeners already registered, re-pointing at the new main window`)
+        return
+    }
+    autoUpdateIpcRegistered = true
 
     ipcMain.on('updateAutoUpdater', () => {
         void runUpdateCheck('renderer')
@@ -301,11 +327,11 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
 
     updater.addListener('update-available', (info) => {
         log.info(`[updater] update-available (version=${info.version})`)
-        mainWindow.webContents.send('updateAvailable')
+        sendToMainWindow('updateAvailable')
     })
 
     updater.addListener('update-not-available', () => {
-        mainWindow.webContents.send('updateNotAvailable')
+        sendToMainWindow('updateNotAvailable')
     })
 
     updater.addListener('update-downloaded', (info) => {
@@ -313,7 +339,7 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
         log.info(
             `[updater] update-downloaded (version=${info.version}, autoInstallOnAppQuit=${readyUpdateAutoInstalls})`
         )
-        mainWindow.webContents.send('updateDownloaded', {
+        sendToMainWindow('updateDownloaded', {
             version: info.version,
             installsAutomatically: readyUpdateAutoInstalls,
         })
@@ -322,7 +348,7 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
     updater.addListener('error', (error) => {
         installRequested = false
         log.error(`[updater] error: ${error.message}`)
-        mainWindow.webContents.send('updateError', error.message)
+        sendToMainWindow('updateError', error.message)
     })
 
     ipcMain.on('installUpdate', () => {
@@ -338,9 +364,15 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
             installRequested = false
             const message = error instanceof Error ? error.message : String(error)
             log.error(`[updater] quitAndInstall() threw: ${message}`)
-            mainWindow.webContents.send('updateError', message)
+            sendToMainWindow('updateError', message)
         }
     })
+}
+
+function sendToMainWindow(channel: string, ...args: unknown[]) {
+    if (updateTargetWindow && !updateTargetWindow.isDestroyed()) {
+        updateTargetWindow.webContents.send(channel, ...args)
+    }
 }
 
 function registerUpdaterLifecycleLogging() {

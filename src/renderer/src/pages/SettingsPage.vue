@@ -488,14 +488,13 @@ onMounted(async () => {
         checkingForUpdate.value = false
         downloadingUpdate.value = false
         // updateNow() reports its own failure with the main process's message;
-        // this catch is for the checks the user never triggered.
+        // this catch is for the checks the user never triggered. A background
+        // error is not "no update available", so only the error line shows.
         if (updatingNow.value) {
             return
         }
-        showUpdateNotAvailable.value = true
         showErrorOnUpdateRequest.value = true
         setTimeout(() => {
-            showUpdateNotAvailable.value = false
             showErrorOnUpdateRequest.value = false
         }, 5000)
     })
@@ -778,7 +777,7 @@ watch(activityTrackingEnabled, (enabled) => {
                 <SettingsRow
                     v-if="!isFlatpak"
                     title="Update channel"
-                    description="Beta receives pre-release versions early. Switching back to Stable installs the newest stable release, which may be a downgrade.">
+                    description="Beta receives pre-release versions early. Switching back to Stable updates to the newest stable release, but never downgrades; pick a specific older release under “Other versions…”.">
                     <Select id="updateChannel" v-model="updateChannel">
                         <SelectTrigger class="w-40">
                             <SelectValue />
@@ -833,8 +832,10 @@ watch(activityTrackingEnabled, (enabled) => {
                                 }}</span>
                             </div>
                         </SecondaryButton>
-                        <div v-if="showUpdateNotAvailable" class="flex text-sm text-text-primary">
-                            No update available.
+                        <div
+                            v-if="showUpdateNotAvailable || showErrorOnUpdateRequest"
+                            class="flex text-sm text-text-primary">
+                            <span v-if="showUpdateNotAvailable">No update available.</span>
                             <span v-if="showErrorOnUpdateRequest"
                                 >There was an error while fetching the update.</span
                             >
