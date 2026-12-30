@@ -13,14 +13,18 @@ jobs:
             fail-fast: false
             matrix:
                 include:
-                    # Pinned to macos-15 rather than macos-latest: on this repo
-                    # macos-latest has been cancelled three runs in a row with
-                    # "The job was not acquired by Runner of type hosted even after
-                    # multiple attempts" and zero steps executed, while the Intel
-                    # leg on macos-15-intel always starts. macos-latest currently
-                    # resolves to the arm64 macOS 26 image, which GitHub lists as a
-                    # beta image; macos-15 is the stable arm64 one in the same pool
-                    # as the Intel image that does get a runner.
+                    # Both macOS legs are starved from time to time: the job starts,
+                    # waits ~15 min, ends as `cancelled` with zero steps, no runner
+                    # and no log at all. That is GitHub's "the job was not acquired
+                    # by Runner of type hosted even after multiple attempts", and it
+                    # is capacity, not config - macos-latest (runs 2-4) and then both
+                    # macos-15 and macos-15-intel (run 5) hit it, while every Linux
+                    # and Windows leg in the same run finished in ~5 min. Standard
+                    # hosted runners are free for a public repo, so there is nothing
+                    # to pay for; the Free plan also caps concurrent macOS jobs at 5.
+                    # macos-15 stays pinned because macos-latest currently resolves
+                    # to the arm64 macOS 26 image, which GitHub lists as a beta
+                    # image. What makes the run survive is the merge job below.
                     - os: macos-15
                       platform: mac
                       arch: arm64
@@ -81,7 +85,7 @@ jobs:
               if: matrix.platform == 'windows'
               run: npx electron-builder --windows --${{ matrix.arch }} --publish never
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
                   # Pre-release GitHub release; the publish config's releaseType
                   # would otherwise mark it as a stable release, which
                   # flatpak.yml's !prerelease guard then ships to Flathub.
@@ -91,14 +95,14 @@ jobs:
               if: matrix.platform == 'linux' && matrix.arch == 'x64'
               run: npx electron-builder --linux deb tar.gz rpm --x64 --publish never
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
                   EP_PRE_RELEASE: 'true'
 
             - name: Run Electron Builder (Linux ARM64)
               if: matrix.platform == 'linux' && matrix.arch == 'arm64'
               run: npx electron-builder --linux deb tar.gz rpm --arm64 --publish never
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
                   USE_SYSTEM_FPM: 'true'
                   EP_PRE_RELEASE: 'true'
 
@@ -152,7 +156,7 @@ jobs:
               if: matrix.platform == 'mac'
               run: npx electron-builder --mac --${{ matrix.arch }} --publish never
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
                   EP_PRE_RELEASE: 'true'
 
             - name: Upload release artifacts
@@ -277,9 +281,16 @@ jobs:
                   done
                   ls -1 beta-*.yml
 
+            # GH_TOKEN must never be handed to gh as an empty string: gh refuses to
+            # run at all then ("To use GitHub CLI in a GitHub Actions workflow, set
+            # the GH_TOKEN environment variable", exit 4) instead of falling back to
+            # the built-in credential, which is what killed the first publish
+            # attempt. `|| github.token` fills in the job token when the PAT secret
+            # does not exist yet; the job asks for contents: write above so that
+            # token is enough to create the prerelease and upload assets.
             - name: Upload beta prerelease
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
               run: |
                   TAG="${{ steps.tag.outputs.tag }}"
                   # Create the prerelease once, then clobber-upload everything

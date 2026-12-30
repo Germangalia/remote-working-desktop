@@ -85,19 +85,19 @@ jobs:
               if: matrix.platform == 'windows'
               run: npx electron-builder --windows --${{ matrix.arch }} --publish never
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
 
             - name: Run Electron Builder (Linux x64)
               if: matrix.platform == 'linux' && matrix.arch == 'x64'
               run: npx electron-builder --linux deb tar.gz rpm --x64 --publish always
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
 
             - name: Run Electron Builder (Linux ARM64)
               if: matrix.platform == 'linux' && matrix.arch == 'arm64'
               run: npx electron-builder --linux deb tar.gz rpm --arm64 --publish always
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
                   USE_SYSTEM_FPM: 'true'
 
             # A secret that does not exist yet expands to an empty string, and
@@ -150,7 +150,7 @@ jobs:
               if: matrix.platform == 'mac'
               run: npx electron-builder --mac --${{ matrix.arch }} --publish never
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
 
             - name: Upload release artifacts
               uses: actions/upload-artifact@v4
@@ -246,7 +246,7 @@ jobs:
 
             - name: Upload merged yml files to release
               env:
-                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
               run: |
                   TAG="${{ steps.tag.outputs.tag }}"
                   # Linux ymls need no merging: each leg writes its own file
