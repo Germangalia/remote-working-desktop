@@ -300,16 +300,25 @@ jobs:
                   # tag may already exist: reuse it rather than failing the job.
                   gh release view "$TAG" >/dev/null 2>&1 || \
                     gh release create "$TAG" --title "$TAG" --prerelease
+                  # Upload all binaries and blockmaps from artifacts
                   find beta-release-artifacts -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' \) -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber
-                  find beta-release-artifacts -type f \( -name 'latest-mac.yml' -o -name 'latest.yml' -o -name 'latest-linux*.yml' \) -print0 | \
+                  # Upload Linux update ymls from artifacts (no merge needed per arch)
+                  find beta-release-artifacts -type f -name 'latest-linux*.yml' -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber
-                  for FILE in merged-latest-mac.yml merged-latest.yml beta-mac.yml beta.yml beta-linux.yml beta-linux-arm64.yml; do
+                  # Upload merged macOS yml (if both arches built) and merged Windows yml
+                  # The merged files contain both arches; do NOT upload the per-arch
+                  # latest.yml/latest-mac.yml from artifacts to avoid duplicate name conflict.
+                  for FILE in merged-latest-mac.yml merged-latest.yml; do
                     if [ -f "$FILE" ]; then
-                      # merged-latest-mac.yml is the merged file published under the
-                      # name clients ask for: latest-mac.yml.
                       ASSET_NAME="${FILE#merged-}"
                       [ "$ASSET_NAME" != "$FILE" ] && mv "$FILE" "$ASSET_NAME"
                       gh release upload "$TAG" "$ASSET_NAME" --clobber
+                    fi
+                  done
+                  # Upload beta channel copies (clients ask for beta*.yml first)
+                  for FILE in beta-mac.yml beta.yml beta-linux.yml beta-linux-arm64.yml; do
+                    if [ -f "$FILE" ]; then
+                      gh release upload "$TAG" "$FILE" --clobber
                     fi
                   done
