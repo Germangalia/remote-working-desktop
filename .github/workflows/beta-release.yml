@@ -240,6 +240,7 @@ jobs:
                   elif [ "$MAC_COUNT" -eq 1 ]; then
                     echo "Only one latest-mac.yml found, copying as-is"
                     cp $(echo "$MAC_YMLS" | head -1) merged-latest-mac.yml
+                    echo "::warning::only one latest-mac.yml - the missing arch's Mac clients will get no update from this release (or a cross-arch fallback)"
                   else
                     # A leg can fail for infrastructure reasons (hosted runner never
                     # acquired the job). Publishing the arches that did build is
@@ -257,6 +258,7 @@ jobs:
                   elif [ "$WIN_COUNT" -eq 1 ]; then
                     echo "Only one latest.yml found, copying as-is"
                     cp $(echo "$WIN_YMLS" | head -1) merged-latest.yml
+                    echo "::warning::only one latest.yml - the missing arch's Windows clients will get no update from this release (or a cross-arch fallback)"
                   else
                     echo "::warning::no latest.yml in the artifacts - Windows updates not published"
                   fi
@@ -297,9 +299,14 @@ jobs:
                   # into it. --prerelease is what flatpak.yml's !prerelease
                   # guard keys off; a stable release would leak to Flathub.
                   # A re-run of the same workflow run reuses its run number, so the
-                  # tag may already exist: reuse it rather than failing the job.
-                  gh release view "$TAG" >/dev/null 2>&1 || \
+                  # tag may already exist: reuse it rather than failing the job,
+                  # and re-assert the prerelease flag in case it was ever
+                  # switched off.
+                  if gh release view "$TAG" >/dev/null 2>&1; then
+                    gh release edit "$TAG" --prerelease
+                  else
                     gh release create "$TAG" --title "$TAG" --prerelease
+                  fi
                   # Upload all binaries and blockmaps from artifacts
                   find beta-release-artifacts -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' \) -print0 | \
                     xargs -0 -r gh release upload "$TAG" --clobber

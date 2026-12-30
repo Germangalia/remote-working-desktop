@@ -16,7 +16,7 @@ jobs:
         # event that flatpak.yml listens to, while one created with the built-in
         # GITHUB_TOKEN does not (GitHub does not trigger workflows for actions done
         # with that token). The explicit request below is the fallback that keeps
-        # `--publish always` and the merged yml upload working before the PAT is
+        # the merge job's release creation and uploads working before the PAT is
         # added: the token is read as GH_TOKEN || GITHUB_TOKEN
         # (electron-publish/out/gitHubPublisher.js:25) and gh does the same, but
         # both need contents: write, which the repo default does not grant.
@@ -89,13 +89,13 @@ jobs:
 
             - name: Run Electron Builder (Linux x64)
               if: matrix.platform == 'linux' && matrix.arch == 'x64'
-              run: npx electron-builder --linux deb tar.gz rpm --x64 --publish always
+              run: npx electron-builder --linux deb tar.gz rpm --x64 --publish never
               env:
                   GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
 
             - name: Run Electron Builder (Linux ARM64)
               if: matrix.platform == 'linux' && matrix.arch == 'arm64'
-              run: npx electron-builder --linux deb tar.gz rpm --arm64 --publish always
+              run: npx electron-builder --linux deb tar.gz rpm --arm64 --publish never
               env:
                   GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
                   USE_SYSTEM_FPM: 'true'
@@ -173,11 +173,11 @@ jobs:
         needs: release
         # A matrix leg that never got a hosted runner is reported as a cancelled
         # job, and a job in `needs` that is not a success skips this one - so one
-        # unavailable Mac runner used to take the whole release down. The Linux legs
-        # already publish with --publish always, so a partial release exists the
-        # moment they finish; this job's purpose is to complete it, not to gate it.
-        # `!cancelled()` runs it after failed legs (a deliberate cancellation of the
-        # run still stops it), publishing what built and warning about what did not.
+        # unavailable Mac runner used to take the whole release down. Every leg
+        # builds with --publish never, so this job owns the entire publish: it
+        # creates the release when no leg has already, uploads everything, and
+        # still runs after failed legs (a deliberate cancellation of the run
+        # still stops it), publishing what built and warning about what did not.
         if: '!cancelled()'
         runs-on: ubuntu-latest
         permissions:
@@ -219,6 +219,7 @@ jobs:
                   elif [ "$MAC_COUNT" -eq 1 ]; then
                     echo "Only one latest-mac.yml found, copying as-is"
                     cp $(echo "$MAC_YMLS" | head -1) merged-latest-mac.yml
+                    echo "::warning::only one latest-mac.yml - the missing arch's Mac clients will get no update from this release (or a cross-arch fallback)"
                   else
                     # A leg can fail for infrastructure reasons (hosted runner never
                     # acquired the job). Publishing the arches that did build is
@@ -236,6 +237,7 @@ jobs:
                   elif [ "$WIN_COUNT" -eq 1 ]; then
                     echo "Only one latest.yml found, copying as-is"
                     cp $(echo "$WIN_YMLS" | head -1) merged-latest.yml
+                    echo "::warning::only one latest.yml - the missing arch's Windows clients will get no update from this release (or a cross-arch fallback)"
                   else
                     echo "::warning::no latest.yml in the artifacts - Windows updates not published"
                   fi
@@ -249,6 +251,12 @@ jobs:
                   GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
               run: |
                   TAG="${{ steps.tag.outputs.tag }}"
+                  # Every leg builds with --publish never, so nothing has created
+                  # the release yet (a tag push creates only the tag, not the
+                  # release). A re-run of the same tag reuses it instead of
+                  # failing.
+                  gh release view "$TAG" >/dev/null 2>&1 || \
+                    gh release create "$TAG" --title "$TAG"
                   # Linux ymls need no merging: each leg writes its own file
                   # (latest-linux.yml on x64, latest-linux-arm64.yml on arm64).
                   # Upload all binaries and blockmaps from artifacts
