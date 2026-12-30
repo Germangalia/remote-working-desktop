@@ -5,7 +5,7 @@ import {
     parseActivityRetentionDays,
     type ActivityRetentionDays,
 } from './activityRetention'
-import { client, db } from './db/client'
+import { db } from './db/client'
 import { settings } from './db/schema'
 import { eq } from 'drizzle-orm'
 import * as Sentry from '@sentry/electron/main'
@@ -19,7 +19,6 @@ export interface AppSettings {
     idleDetectionEnabled: boolean
     idleThresholdMinutes: number
     activityTrackingEnabled: boolean
-    errorReportingEnabled: boolean
     updateChannel: UpdateChannel
     autoInstallUpdatesEnabled: boolean
     /** Days recorded activity is kept; 0 keeps it forever */
@@ -45,7 +44,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
     idleDetectionEnabled: true,
     idleThresholdMinutes: 5,
     activityTrackingEnabled: false, // Off by default for privacy
-    errorReportingEnabled: false, // Off by default for privacy
     updateChannel: defaultUpdateChannel(),
     autoInstallUpdatesEnabled: true,
     activityRetentionDays: DEFAULT_ACTIVITY_RETENTION_DAYS,
@@ -58,30 +56,10 @@ const SETTING_KEYS = {
     IDLE_DETECTION_ENABLED: 'idle_detection_enabled',
     IDLE_THRESHOLD_MINUTES: 'idle_threshold_minutes',
     ACTIVITY_TRACKING_ENABLED: 'activity_tracking_enabled',
-    ERROR_REPORTING_ENABLED: 'error_reporting_enabled',
     UPDATE_CHANNEL: 'update_channel',
     AUTO_INSTALL_UPDATES_ENABLED: 'auto_install_updates_enabled',
     ACTIVITY_RETENTION_DAYS: 'activity_retention_days',
 } as const
-
-/**
- * Reads the error reporting preference synchronously during application startup.
- * Sentry must be initialized before Electron's ready event, so the regular
- * asynchronous settings API cannot be used for this check.
- */
-export function getErrorReportingEnabledAtStartup(): boolean {
-    try {
-        const row = client
-            .prepare('SELECT value FROM settings WHERE key = ? LIMIT 1')
-            .get(SETTING_KEYS.ERROR_REPORTING_ENABLED) as { value: string } | undefined
-
-        return row?.value === 'true'
-    } catch {
-        // The settings table may not exist yet on first launch. Fail closed so
-        // error reporting remains disabled until the user explicitly opts in.
-        return DEFAULT_SETTINGS.errorReportingEnabled
-    }
-}
 
 /**
  * Gets a setting value from the database
@@ -158,7 +136,6 @@ export async function getAppSettings(): Promise<AppSettings> {
             idleDetectionEnabled,
             idleThresholdMinutes,
             activityTrackingEnabled,
-            errorReportingEnabled,
             updateChannel,
             autoInstallUpdatesEnabled,
             activityRetentionDays,
@@ -168,7 +145,6 @@ export async function getAppSettings(): Promise<AppSettings> {
             getSetting(SETTING_KEYS.IDLE_DETECTION_ENABLED),
             getSetting(SETTING_KEYS.IDLE_THRESHOLD_MINUTES),
             getSetting(SETTING_KEYS.ACTIVITY_TRACKING_ENABLED),
-            getSetting(SETTING_KEYS.ERROR_REPORTING_ENABLED),
             getSetting(SETTING_KEYS.UPDATE_CHANNEL),
             getSetting(SETTING_KEYS.AUTO_INSTALL_UPDATES_ENABLED),
             getSetting(SETTING_KEYS.ACTIVITY_RETENTION_DAYS),
@@ -192,10 +168,6 @@ export async function getAppSettings(): Promise<AppSettings> {
                 activityTrackingEnabled !== null
                     ? activityTrackingEnabled === 'true'
                     : DEFAULT_SETTINGS.activityTrackingEnabled,
-            errorReportingEnabled:
-                errorReportingEnabled !== null
-                    ? errorReportingEnabled === 'true'
-                    : DEFAULT_SETTINGS.errorReportingEnabled,
             updateChannel:
                 updateChannel === 'stable' || updateChannel === 'beta'
                     ? updateChannel
@@ -265,15 +237,6 @@ export async function updateAppSettings(
                 setSetting(
                     SETTING_KEYS.ACTIVITY_TRACKING_ENABLED,
                     String(partialSettings.activityTrackingEnabled)
-                )
-            )
-        }
-
-        if (partialSettings.errorReportingEnabled !== undefined) {
-            promises.push(
-                setSetting(
-                    SETTING_KEYS.ERROR_REPORTING_ENABLED,
-                    String(partialSettings.errorReportingEnabled)
                 )
             )
         }

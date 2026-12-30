@@ -6,7 +6,6 @@ export interface AppSettings {
     idleDetectionEnabled: boolean
     idleThresholdMinutes: number
     activityTrackingEnabled: boolean
-    errorReportingEnabled: boolean
     updateChannel: UpdateChannel
     autoInstallUpdatesEnabled: boolean
     /** Days recorded activity is kept; 0 keeps it forever */
@@ -171,9 +170,7 @@ export interface TotpEnrollment {
 }
 
 /** The outcome of checking a typed one-time code. */
-export type OtpVerifyResult =
-    | { ok: true; sessionExpiresAt: string }
-    | { ok: false; error: string }
+export type OtpVerifyResult = { ok: true; sessionExpiresAt: string } | { ok: false; error: string }
 
 export interface IElectronAPI {
     loadPreferences: () => Promise<void>
@@ -193,6 +190,11 @@ export interface IElectronAPI {
         error?: string
     }>
     downloadVersion: (tag: string) => Promise<{ success: boolean; error?: string }>
+    /**
+     * Check, download and install in one call — the manual "Update now" button.
+     * `notAvailable` distinguishes "already up to date" from a real failure.
+     */
+    updateNow: () => Promise<{ success: boolean; notAvailable?: boolean; error?: string }>
     onUpdateNotAvailable: (callback: () => void) => void
     installUpdate: () => void
     startTimer: () => void
@@ -282,6 +284,12 @@ export interface IElectronAPI {
     getTotpEnrollment: () => Promise<IpcResult<TotpEnrollment>>
     /** Ends the session now; the sign-in gate comes back on the next push. */
     signOut: () => Promise<IpcResult<null>>
+    /**
+     * Forgets the enrolled authenticator and ends the session with it. Nothing
+     * about the stored secret comes back - the new one only appears during the
+     * next sign-in's enrolment.
+     */
+    resetTotp2FA: () => Promise<IpcResult<null>>
     onSessionExpired: (callback: () => void) => void
     /** The callback fires for every session change; the return value stops it. */
     onSessionChanged: (callback: (payload: OauthCallbackResult) => void) => () => void

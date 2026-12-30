@@ -262,9 +262,7 @@ async function verifyCode(): Promise<void> {
                             A field left empty keeps the value already stored.
                         </p>
                         <div class="flex justify-end gap-3">
-                            <SecondaryButton @click="closeCredentialForm">
-                                Cancel
-                            </SecondaryButton>
+                            <SecondaryButton @click="closeCredentialForm"> Cancel </SecondaryButton>
                             <PrimaryButton :loading="saving" @click="saveCredentials">
                                 Save
                             </PrimaryButton>
@@ -273,7 +271,9 @@ async function verifyCode(): Promise<void> {
 
                     <!-- Nothing configured: the only way in is to add a pair. -->
                     <div v-else-if="!status.credentialsConfigured" class="mt-6">
-                        <PrimaryButton class="w-full justify-center" @click="showCredentialForm = true">
+                        <PrimaryButton
+                            class="w-full justify-center"
+                            @click="showCredentialForm = true">
                             Add Google credentials
                         </PrimaryButton>
                     </div>
@@ -299,9 +299,7 @@ async function verifyCode(): Promise<void> {
                                     Scan the code below with Google Authenticator (or a similar
                                     app), or add the account manually and enter this secret:
                                 </p>
-                                <div
-                                    v-if="enrollment.qrDataUrl"
-                                    class="mt-3 flex justify-center">
+                                <div v-if="enrollment.qrDataUrl" class="mt-3 flex justify-center">
                                     <img
                                         :src="enrollment.qrDataUrl"
                                         alt="Authenticator setup QR code"

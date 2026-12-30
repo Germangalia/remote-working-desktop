@@ -145,12 +145,21 @@ export function storeEncryptedSetting(key: string, plain: string): void {
     upsertSetting(key, encryptToSettingValue(plain))
 }
 
+/**
+ * Removes a stored setting. Used to forget an enrolled authenticator (see
+ * totp.ts): the row is gone rather than blanked, so nothing encrypted is left
+ * behind for a value that no longer exists.
+ */
+export function deleteSetting(key: string): void {
+    client.prepare('DELETE FROM settings WHERE key = ?').run(key)
+}
+
 /** Reads back a value `storeEncryptedSetting` wrote; `null` when the key is absent. */
 export function readEncryptedSetting(key: string): string | null {
     try {
-        const row = client
-            .prepare('SELECT value FROM settings WHERE key = ? LIMIT 1')
-            .get(key) as { value: string } | undefined
+        const row = client.prepare('SELECT value FROM settings WHERE key = ? LIMIT 1').get(key) as
+            | { value: string }
+            | undefined
         if (!row) return null
         const plain = decryptFromSettingValue(row.value)
         return plain === '' ? null : plain

@@ -35,7 +35,7 @@ const route = useRoute()
 const navItems = [
     {
         name: 'Work',
-        path: '/time',
+        path: '/work',
         icon: ClockIcon,
     },
     {

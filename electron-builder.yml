@@ -21,9 +21,6 @@ extraResources:
       filter:
           - '**/*'
 win:
-    publish:
-        - provider: github
-          channel: latest-${arch}
     executableName: remoteworking
     target:
         - nsis
@@ -34,9 +31,6 @@ nsis:
     uninstallDisplayName: ${productName}
     createDesktopShortcut: always
 mac:
-    publish:
-        - provider: github
-          channel: latest-${arch}
     entitlementsInherit: build/entitlements.mac.plist
     target: default
     extendInfo:
@@ -47,6 +41,12 @@ mac:
         - NSScreenCaptureUsageDescription: Application requests access to screen recording to track window activity for time tracking purposes.
     notarize: true
 dmg:
+    artifactName: ${name}-${arch}.${ext}
+# Squirrel.Mac (electron-updater) installs the zip, not the dmg. Pin the arch
+# in the name so MacUpdater's arm64 URL filter works on universal-arch builds
+# (an arm64 mac must match an arm64 zip, and never install one when only the
+# x64 one is present).
+zip:
     artifactName: ${name}-${arch}.${ext}
 linux:
     artifactName: ${name}-${arch}.${ext}
@@ -89,5 +89,16 @@ rpm:
 appImage:
     artifactName: ${name}.${ext}
 npmRebuild: true
+# One publish block, no `channel:` key. electron-updater resolves the file to
+# download from the platform default name (latest.yml, latest-mac.yml,
+# latest-linux.yml, latest-linux-arm64.yml), and prerelease clients re-derive
+# their channel from the release tag. A fixed channel here would pin every
+# install to one file and break the stable path.
+# owner/repo are explicit because package.json has no "repository" field.
+# releaseType: release keeps stable tags visible to /releases/latest; the beta
+# workflow overrides it with EP_PRE_RELEASE=true.
 publish:
     provider: github
+    owner: Germangalia
+    repo: remote-working-desktop
+    releaseType: release

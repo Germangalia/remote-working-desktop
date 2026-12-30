@@ -25,6 +25,8 @@ import {
     initializeAutoUpdater,
     registerAutoUpdateListeners,
     disableInstallOnQuit,
+    startUpdateCheckTimer,
+    stopUpdateCheckTimer,
 } from './autoUpdater'
 import { initializeTray, registerTrayListeners } from './tray'
 import { initializeMainWindow, registerMainWindowListeners, getMainWindow } from './mainWindow'
@@ -34,7 +36,7 @@ import { registerVueDevTools } from './devtools'
 import { initializeIdleMonitor } from './idleMonitor'
 import { runMigrations } from './db/migrate'
 import { registerActivityPeriodListeners } from './activityPeriods'
-import { registerSettingsListeners, getErrorReportingEnabledAtStartup } from './settings'
+import { registerSettingsListeners } from './settings'
 import { registerActivityCleanup } from './activityCleanup'
 import { initializeActivityTracker, stopActivityTracking } from './activityTracker'
 import { registerWindowActivitiesHandlers } from './windowActivities'
@@ -84,13 +86,15 @@ if (!isE2ETesting()) {
 }
 
 // Flathub delivers updates for the Flatpak build, so electron-updater stays off.
+// The periodic re-check is armed here too: the app is meant to stay open through
+// working days, and a launch-only check would miss a release published mid-week.
 if (!isFlatpak()) {
     initializeAutoUpdater()
+    startUpdateCheckTimer()
 }
 
-// Sentry must be initialized before Electron's ready event. The persisted
-// opt-in is read synchronously below and defaults to disabled.
-// Error reporting stays off until you create your own Sentry project and set
+// Sentry must be initialized before Electron's ready event.
+// Crash reporting stays off entirely until you create your own Sentry project and set
 // SENTRY_DSN — the upstream project's DSN is deliberately not shipped here.
 function initializeSentry(): void {
     Sentry.init({
@@ -98,7 +102,7 @@ function initializeSentry(): void {
     })
 }
 
-if (!isE2ETesting() && process.env.SENTRY_DSN && getErrorReportingEnabledAtStartup()) {
+if (!isE2ETesting() && process.env.SENTRY_DSN) {
     initializeSentry()
 }
 
@@ -297,6 +301,10 @@ let saveCompleted = false
 let saveInProgress = false
 
 app.on('before-quit', (event) => {
+    // No new update check while the app is going down: a check landing here could
+    // start a download right when Squirrel.Mac is handing the update over.
+    stopUpdateCheckTimer()
+
     if (isE2ETesting()) {
         return
     }

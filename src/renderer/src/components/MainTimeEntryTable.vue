@@ -55,7 +55,7 @@ import { fromError } from 'zod-validation-error'
 import { apiClient } from '../utils/api'
 import { updateTrayState } from '../utils/tray'
 import { isTrayTimerActivated } from '../utils/settings'
-import { groupSimilarTimeEntriesSetting } from '../utils/timeEntryGrouping.ts'
+import { groupSimilarSessionsSetting } from '../utils/timeEntryGrouping.ts'
 import { useBreaksEnabled } from '../utils/organization.ts'
 import { useRouter } from 'vue-router'
 import { useStorage } from '@vueuse/core'
@@ -519,7 +519,7 @@ watch(isLoadMoreVisible, async (isVisible) => {
                     :createTimeEntry="createTimeEntry"
                     :createTag
                     :fixInCalendar="goToCalendarDay"
-                    :groupSimilarTimeEntries="groupSimilarTimeEntriesSetting"
+                    :groupSimilarTimeEntries="groupSimilarSessionsSetting"
                     :timeEntries="timeEntries"
                     :suggestions="listSuggestions"
                     :suggestionActivityPeriods="suggestionActivityPeriods"

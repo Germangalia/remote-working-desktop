@@ -14,31 +14,6 @@ import {
 
 const app = createApp(App)
 
-import * as Sentry from '@sentry/electron/renderer'
-
-// Only initialize Sentry in production and if the user opted in to error reporting
-if (import.meta.env.PROD) {
-    window.electronAPI
-        .getSettings()
-        .then((result) => {
-            if (result.success && result.data?.errorReportingEnabled) {
-                Sentry.init({
-                    integrations: [
-                        Sentry.replayIntegration({
-                            maskAllText: true,
-                            blockAllMedia: true,
-                        }),
-                    ],
-                    replaysSessionSampleRate: 0,
-                    replaysOnErrorSampleRate: 1.0,
-                })
-            }
-        })
-        .catch((error) => {
-            console.error('Failed to read error reporting setting:', error)
-        })
-}
-
 window.addEventListener('keypress', (event) => {
     if (event.key === 'Escape') {
         event.preventDefault()

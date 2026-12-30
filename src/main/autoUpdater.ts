@@ -4,6 +4,7 @@ import electronUpdater from 'electron-updater'
 import log from 'electron-log'
 import { readFileSync } from 'fs'
 import path from 'path'
+import { isE2ETesting, isFlatpak } from './env'
 import { getAppSettings, type UpdateChannel } from './settings'
 
 let updaterLifecycleLoggingRegistered = false
@@ -14,6 +15,12 @@ let readyUpdateAutoInstalls: boolean | null = null
 // Only the first request goes through until an updater error. Module-level so
 // it also holds if createWindow() registers the listeners again.
 let installRequested = false
+// Set while a manual "Update now" run (check -> download -> install) is busy,
+// so a second click can't start a parallel download.
+let manualUpdateInFlight = false
+// Periodic re-check handle. Cleared by stopUpdateCheckTimer().
+let periodicCheckTimer: NodeJS.Timeout | null = null
+const PERIODIC_CHECK_INTERVAL_MS = 4 * 60 * 60 * 1000
 
 const GITHUB_OWNER = 'Germangalia'
 const GITHUB_REPO = 'remote-working-desktop'
@@ -26,10 +33,17 @@ export interface ReleaseInfo {
 }
 
 /**
- * The packaged app-update.yml pins a per-arch yml channel (latest-arm64 etc.).
- * setFeedURL overrides that disk config for the session, so the downgrade
- * feature must carry the channel through pin and restore or an x64 build
- * would pick the arm64 file from the merged yml.
+ * Reads a `channel:` key out of the update config on disk.
+ *
+ * Our configs have none: electron-builder publishes only the platform-default
+ * files (latest.yml, latest-mac.yml, latest-linux.yml,
+ * latest-linux-arm64.yml) to GitHub whatever the version is, and
+ * electron-updater re-derives the beta channel from the release tag itself. So
+ * this returns undefined today. It stays because setFeedURL() in
+ * downloadVersion() overrides the disk config for the whole session: if a
+ * self-hosted generic feed ever pins a per-arch channel, the pin/restore
+ * round-trip has to carry it, or an x64 install would pick the arm64 file out
+ * of a merged yml.
  */
 function getConfiguredYmlChannel(): string | undefined {
     try {
@@ -65,10 +79,68 @@ export function applyUpdateChannel(channel: UpdateChannel) {
     log.info(`[updater] update channel set to ${channel}`)
 }
 
+/**
+ * The one place every automatic check goes through.
+ *
+ * It is silent: no OS notification, no dialog, nothing to confirm. The download
+ * is armed by `autoDownload = true`, and the install happens either on the next
+ * quit (when the user kept "Install updates automatically") or from the Updates
+ * section of Settings. Failures only reach the log, so a check the user never
+ * asked for can't pop up an error.
+ */
+export async function runUpdateCheck(source: string): Promise<void> {
+    if (isFlatpak()) {
+        return
+    }
+    try {
+        await channelSettingApplied
+        const result = await getAutoUpdater().checkForUpdates()
+        if (result === null) {
+            log.info(`[updater] check (${source}) skipped: updater not active`)
+            return
+        }
+        await result.downloadPromise
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        log.error(`[updater] check (${source}) failed: ${message}`)
+    }
+}
+
+/**
+ * Starts the periodic re-check. The app is meant to stay open for whole working
+ * days, and the launch-time check alone would then only ever run once a week.
+ * The interval matches the login session window, so a long-running app picks up
+ * a new release without the user doing anything.
+ */
+export function startUpdateCheckTimer(): void {
+    if (periodicCheckTimer !== null) {
+        return
+    }
+    periodicCheckTimer = setInterval(() => {
+        void runUpdateCheck('periodic')
+    }, PERIODIC_CHECK_INTERVAL_MS)
+    // A timer must not be the reason the app stays alive.
+    periodicCheckTimer.unref()
+    log.info(`[updater] periodic check armed (every ${PERIODIC_CHECK_INTERVAL_MS / 60000} min)`)
+}
+
+export function stopUpdateCheckTimer(): void {
+    if (periodicCheckTimer === null) {
+        return
+    }
+    clearInterval(periodicCheckTimer)
+    periodicCheckTimer = null
+}
+
 export function initializeAutoUpdater() {
     registerUpdaterLifecycleLogging()
 
     const updater = getAutoUpdater()
+    // electron-updater refuses to run outside a packaged app. With UPDATE_CHECK_DEV=true
+    // it reads dev-app-update.yml instead, which points at the same GitHub releases,
+    // so the whole check/download path can be exercised from `npm run dev`. E2E stays
+    // out of it: those runs must not reach the network.
+    updater.forceDevUpdateConfig = process.env.UPDATE_CHECK_DEV === 'true' && !isE2ETesting()
     updater.autoDownload = true
     // Updates install automatically when the app quits unless the user turned
     // the setting off. The OS-shutdown handlers still call
@@ -182,12 +254,49 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
     const updater = getAutoUpdater()
 
     ipcMain.on('updateAutoUpdater', () => {
-        channelSettingApplied
-            .then(() => updater.checkForUpdatesAndNotify())
-            .catch((error) => {
-                const message = error instanceof Error ? error.message : String(error)
-                log.error(`[updater] checkForUpdatesAndNotify rejected: ${message}`)
-            })
+        void runUpdateCheck('renderer')
+    })
+
+    // The manual "Update" button in Settings: check, wait for the download, then
+    // install now instead of on the next quit. checkForUpdates() both emits 'error'
+    // and rethrows, so the error path is caught here and reported to the window;
+    // the reply carries the outcome so the button can show it without guessing from
+    // the event stream.
+    ipcMain.handle('updateNow', async () => {
+        if (manualUpdateInFlight) {
+            return { success: false, error: 'An update is already in progress.' }
+        }
+        manualUpdateInFlight = true
+        try {
+            await channelSettingApplied
+            const result = await updater.checkForUpdates()
+            if (result === null) {
+                return {
+                    success: false,
+                    error: 'The updater is not active in this build.',
+                }
+            }
+            if (!result.isUpdateAvailable) {
+                return { success: false, notAvailable: true }
+            }
+            await result.downloadPromise
+            // autoDownload armed the download; the update-downloaded event has
+            // already fired, so the ready-update UI is in place. Installing right
+            // away is the user's explicit request, which is also the one path that
+            // works when they turned install-on-quit off.
+            if (installRequested) {
+                return { success: true }
+            }
+            installRequested = true
+            updater.quitAndInstall()
+            return { success: true }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error)
+            log.error(`[updater] updateNow failed: ${message}`)
+            return { success: false, error: message }
+        } finally {
+            manualUpdateInFlight = false
+        }
     })
 
     updater.addListener('update-available', (info) => {

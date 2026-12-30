@@ -37,12 +37,12 @@ export const GROUP_PRIORITIES: Record<DesktopCommandGroup, number> = {
 export function createNavigationCommands(navigate: (path: string) => void): DesktopCommand[] {
     return [
         {
-            id: 'nav-time',
+            id: 'nav-work',
             label: 'Go to Work',
             icon: ClockIcon,
             keywords: ['work', 'task', 'time', 'timesheet'],
             group: 'navigation',
-            action: () => navigate('/time'),
+            action: () => navigate('/work'),
             priority: GROUP_PRIORITIES.navigation + 4,
         },
         {

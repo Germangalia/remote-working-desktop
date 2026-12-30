@@ -2,7 +2,7 @@ import { test, expect } from '../fixtures/electron-test'
 
 test.describe('Navigation', () => {
     test('starts on the work page by default', async ({ page }) => {
-        expect(page.url()).toContain('#/time')
+        expect(page.url()).toContain('#/work')
     })
 
     test('can navigate to the calendar page via sidebar', async ({ page }) => {
@@ -39,18 +39,18 @@ test.describe('Navigation', () => {
         expect(page.url()).toContain('#/settings')
     })
 
-    test('can navigate back to the time page via sidebar', async ({ page }) => {
+    test('can navigate back to the work page via sidebar', async ({ page }) => {
         // Navigate away first
         await page.evaluate(() => (window.location.hash = '#/settings'))
         await page.waitForTimeout(500)
 
-        // Click the 1st button (Time)
+        // Click the 1st button (Work)
         const sidebarButtons = page.locator(
             '[data-testid="sidebar-navigation"] button, [data-testid="sidebar-navigation"] [role="button"]'
         )
         await sidebarButtons.nth(0).click()
         await page.waitForTimeout(500)
 
-        expect(page.url()).toContain('#/time')
+        expect(page.url()).toContain('#/work')
     })
 })

@@ -13,6 +13,7 @@ import {
     verifyTotpCode,
     generateTotpSecret,
     storeTotpSecret,
+    clearTotpSecret,
     buildOtpauthUri,
     qrDataUrl,
 } from './totp'
@@ -114,9 +115,7 @@ export interface TotpEnrollment {
 export type OauthCallbackResult = { ok: true; user: OauthAuthUser } | { ok: false; error: string }
 
 /** The outcome of checking a typed one-time code. */
-export type OtpVerifyResult =
-    | { ok: true; sessionExpiresAt: string }
-    | { ok: false; error: string }
+export type OtpVerifyResult = { ok: true; sessionExpiresAt: string } | { ok: false; error: string }
 
 function newId(): string {
     return crypto.randomUUID()
@@ -587,11 +586,46 @@ export function clearPending2FA(): void {
 export async function signOut(): Promise<void> {
     clearPendingAttempt()
     clearPending2FA()
+    await clearSessionStart('oauthSignOut')
+}
+
+/**
+ * Forget the authenticator app enrolled on this machine.
+ *
+ * Needed when the phone holding the authenticator changes, is wiped or is lost:
+ * without this there is no way back except deleting the database. The stored
+ * secret is deleted - not replaced, not returned - so the only secret the
+ * renderer ever sees again is the freshly minted one during the next enrolment.
+ *
+ * The session ends with it. Codes are what opened the session, so an app that
+ * can no longer produce them must not keep one, and dropping the stored session
+ * start puts the window back on the sign-in screen. The next Google round then
+ * finds no secret stored and offers a new QR to scan, which is exactly the
+ * re-enrolment path the sign-in screen already knows.
+ */
+export async function resetTotp2FA(): Promise<void> {
+    if (!hasTotpSecret()) {
+        throw new Error('There is no authenticator app enrolled on this computer yet.')
+    }
+    try {
+        clearTotpSecret()
+    } catch (error) {
+        console.error('Failed to clear the TOTP secret', error)
+        Sentry.captureException(error, { tags: { context: 'totpReset' } })
+        throw new Error('The authenticator could not be removed. Try again.')
+    }
+    clearPendingAttempt()
+    clearPending2FA()
+    await clearSessionStart('totpReset')
+}
+
+/** Deletes the stored session start. Shared by sign-out and the 2FA reset. */
+async function clearSessionStart(context: string): Promise<void> {
     try {
         await db.delete(settings).where(eq(settings.key, SESSION_START_KEY))
     } catch (error) {
         console.error('The session could not be cleared', error)
-        Sentry.captureException(error, { tags: { context: 'oauthSignOut' } })
+        Sentry.captureException(error, { tags: { context } })
         throw new Error('You were signed out of this window, but the session was not cleared.')
     }
 }

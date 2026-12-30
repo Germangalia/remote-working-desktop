@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import { toBuffer } from 'qrcode'
 import * as Sentry from '@sentry/electron/main'
-import { storeEncryptedSetting, readEncryptedSetting } from './credentials'
+import { storeEncryptedSetting, readEncryptedSetting, deleteSetting } from './credentials'
 
 /**
  * A time-based one-time password (RFC 6238) factor, kept entirely on this
@@ -50,9 +50,7 @@ function base32Encode(input: Buffer): string {
  * padding - the value is read back from storage, not typed by a user.
  */
 function base32Decode(input: string): Buffer {
-    const cleaned = input
-        .toUpperCase()
-        .replace(/[=\s]+/g, '')
+    const cleaned = input.toUpperCase().replace(/[=\s]+/g, '')
     let bits = 0
     let value = 0
     const bytes: number[] = []
@@ -144,4 +142,13 @@ export function storeTotpSecret(secretBase32: string): void {
 /** Whether a secret is enrolled on this machine. */
 export function hasTotpSecret(): boolean {
     return getTotpSecret() !== null
+}
+
+/**
+ * Forget the enrolled authenticator. The next sign-in offers a brand new
+ * secret to scan, which is the only way back when the authenticator app on the
+ * phone is replaced, wiped, or simply lost.
+ */
+export function clearTotpSecret(): void {
+    deleteSetting(TOTP_SECRET_KEY)
 }

@@ -22,17 +22,27 @@ test.describe('Settings page', () => {
     })
 
     test('says where the account data lives', async ({ page }) => {
-        await expect(page.getByText(/stored on this computer/i)).toBeVisible({ timeout: 5000 })
+        await expect(page.getByText(/stay on this computer/i)).toBeVisible({ timeout: 5000 })
     })
 
-    test('offers no logout, because there is nothing to log out of', async ({ page }) => {
-        await expect(page.getByText(/logout|sign out/i)).toHaveCount(0)
+    test('offers sign out, which ends the session without deleting anything', async ({ page }) => {
+        const button = page.getByTestId('account_sign_out_button')
+        await expect(button).toBeVisible({ timeout: 5000 })
+        await expect(button).toHaveText(/sign out/i)
+    })
+
+    test('shows the 2FA row, with nothing enrolled under E2E', async ({ page }) => {
+        const button = page.getByTestId('account_reset_2fa_button')
+        await expect(button).toBeVisible({ timeout: 5000 })
+        // The E2E stub never enrols an authenticator, so there is nothing to reset.
+        await expect(button).toBeDisabled()
     })
 
     test('displays preference sections', async ({ page }) => {
         await expect(page.getByText('Appearance')).toBeVisible()
-        await expect(page.getByText('Tracking', { exact: true })).toBeVisible()
-        await expect(page.getByText('Privacy', { exact: true })).toBeVisible()
+        await expect(page.getByText('Sessions & Activity', { exact: true })).toBeVisible()
+        await expect(page.getByText('Updates', { exact: true })).toBeVisible()
+        await expect(page.getByText('Data Management', { exact: true })).toBeVisible()
     })
 
     test('displays widget toggle', async ({ page }) => {
@@ -199,7 +209,7 @@ const SWITCHES: {
         defaultOn: true,
         stored: (page) =>
             page.evaluate(() =>
-                JSON.parse(localStorage.getItem('group-similar-time-entries') ?? 'true')
+                JSON.parse(localStorage.getItem('group-similar-sessions') ?? 'true')
             ),
     },
     {
@@ -216,11 +226,6 @@ const SWITCHES: {
         label: 'Enable Idle Detection',
         defaultOn: true,
         stored: (page) => storedSetting(page, 'idleDetectionEnabled'),
-    },
-    {
-        label: 'Enable Error Reporting',
-        defaultOn: false,
-        stored: (page) => storedSetting(page, 'errorReportingEnabled'),
     },
     {
         label: 'Install updates automatically when quitting',

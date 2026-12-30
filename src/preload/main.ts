@@ -39,6 +39,7 @@ if (process.contextIsolated || true) {
             listReleases: () => ipcRenderer.invoke('listReleases'),
             cleanupOldActivity: () => ipcRenderer.invoke('cleanupOldActivity'),
             downloadVersion: (tag: string) => ipcRenderer.invoke('downloadVersion', tag),
+            updateNow: () => ipcRenderer.invoke('updateNow'),
             onUpdateNotAvailable: (callback) =>
                 ipcRenderer.on('updateNotAvailable', () => callback()),
             onAutoUpdaterError: (callback) =>
@@ -117,6 +118,7 @@ if (process.contextIsolated || true) {
             verifyOtpCode: (code: string) => ipcRenderer.invoke('verifyOtpCode', code),
             getTotpEnrollment: () => ipcRenderer.invoke('getTotpEnrollment'),
             signOut: () => ipcRenderer.invoke('signOut'),
+            resetTotp2FA: () => ipcRenderer.invoke('resetTotp2FA'),
             onSessionExpired: (callback) =>
                 ipcRenderer.on('oauth:session-expired', () => callback()),
             onSessionChanged: (callback) => {

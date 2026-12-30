@@ -18,7 +18,7 @@ import {
     TextInput,
 } from '@solidtime/ui'
 import { themeSetting } from '../utils/theme.ts'
-import { groupSimilarTimeEntriesSetting } from '../utils/timeEntryGrouping.ts'
+import { groupSimilarSessionsSetting } from '../utils/timeEntryGrouping.ts'
 import { usePreferredColorScheme } from '@vueuse/core'
 import {
     isWidgetActivated,
@@ -26,7 +26,6 @@ import {
     idleDetectionEnabled,
     idleThresholdMinutes,
     activityTrackingEnabled,
-    errorReportingEnabled,
     updateChannel,
     autoInstallUpdatesEnabled,
     activityRetentionDays,
@@ -52,10 +51,9 @@ import { dayjs } from '../utils/dayjs.ts'
 import {
     ArrowPathIcon,
     CircleStackIcon,
-    ClockIcon,
+    ComputerDesktopIcon,
     EllipsisVerticalIcon,
     PaintBrushIcon,
-    ShieldCheckIcon,
     UserCircleIcon,
 } from '@heroicons/vue/24/outline'
 import SettingsGroup from '../components/SettingsGroup.vue'
@@ -77,6 +75,9 @@ const showUpdateNotAvailable = ref(false)
 const checkingForUpdate = ref(false)
 const downloadingUpdate = ref(false)
 const showErrorOnUpdateRequest = ref(false)
+// True while the manual "Update now" call is running in the main process.
+const updatingNow = ref(false)
+const updateNowError = ref('')
 const showPermissionModal = ref(false)
 const showManualInstructionsModal = ref(false)
 
@@ -115,6 +116,35 @@ const oauthMessage = ref('')
 async function loadOauthClientIdHint(): Promise<void> {
     const res = await window.electronAPI.getOauthClientIdHint()
     if (res.success) oauthClientIdHint.value = res.data
+}
+
+// Whether an authenticator app is enrolled, for display only: the secret itself
+// never comes back over IPC, and resetting it is the only way to swap phones.
+const totpConfigured = ref(false)
+const showResetTotpModal = ref(false)
+const resettingTotp = ref(false)
+const resetTotpError = ref('')
+
+function openResetTotpModal(): void {
+    resetTotpError.value = ''
+    showResetTotpModal.value = true
+}
+
+async function confirmResetTotp(): Promise<void> {
+    resettingTotp.value = true
+    resetTotpError.value = ''
+    try {
+        const res = await window.electronAPI.resetTotp2FA()
+        if (!res.success) {
+            resetTotpError.value = res.error
+            return
+        }
+        // Success ends the session, and the main process pushes the sign-in
+        // screen over us. Staying in the modal would only be a flash.
+        showResetTotpModal.value = false
+    } finally {
+        resettingTotp.value = false
+    }
 }
 
 // Signing out ends the session in the main process, which pushes the gate back
@@ -237,8 +267,6 @@ function confirmDeleteActivityPeriodsRange() {
     )
 }
 
-let checkingForUpdateTimeout: ReturnType<typeof setTimeout> | null = null
-
 // Manual version selection (including downgrades)
 type ReleaseInfo = { version: string; tag: string; prerelease: boolean; publishedAt: string }
 const showVersionPicker = ref(false)
@@ -286,13 +314,36 @@ async function downloadSelectedVersion() {
     }
 }
 
-function triggerUpdate() {
+/**
+ * The manual "Update now" button. One call runs check -> download -> install, so
+ * the user does not have to quit the app first. Checks also happen on their own
+ * (at launch, on login and every four hours); this is the "I don't want to wait"
+ * path, and the only one that reports back whether anything was found.
+ */
+async function updateNow() {
+    if (updatingNow.value) {
+        return
+    }
+    updatingNow.value = true
     checkingForUpdate.value = true
-    if (checkingForUpdateTimeout) clearTimeout(checkingForUpdateTimeout)
-    checkingForUpdateTimeout = setTimeout(() => {
-        checkingForUpdate.value = false
-    }, 15000)
-    window.electronAPI.updateAutoUpdater()
+    updateNowError.value = ''
+    showUpdateNotAvailable.value = false
+    showErrorOnUpdateRequest.value = false
+    const result = await window.electronAPI.updateNow()
+    updatingNow.value = false
+    checkingForUpdate.value = false
+    if (result.success) {
+        // The main process is quitting to run the installer; the window goes with it.
+        return
+    }
+    if (result.notAvailable) {
+        showUpdateNotAvailable.value = true
+        setTimeout(() => {
+            showUpdateNotAvailable.value = false
+        }, 5000)
+        return
+    }
+    updateNowError.value = result.error || 'The update could not be installed.'
 }
 
 async function handleActivityTrackingToggle(enabled: boolean) {
@@ -390,6 +441,10 @@ onMounted(async () => {
     // Show the masked Google client id if credentials are already configured.
     await loadOauthClientIdHint()
 
+    // The gate only, so the reset row can say whether anything is enrolled.
+    const authStatus = await window.electronAPI.getAuthStatus()
+    if (authStatus.success) totpConfigured.value = authStatus.data.totpConfigured
+
     // Check platform support for activity tracking
     const support = await window.electronAPI.getActivityTrackingSupport()
     activityTrackingSupported.value = support.supported
@@ -408,7 +463,6 @@ onMounted(async () => {
     }
 
     window.electronAPI.onUpdateAvailable(() => {
-        if (checkingForUpdateTimeout) clearTimeout(checkingForUpdateTimeout)
         checkingForUpdate.value = false
         downloadingUpdate.value = true
     })
@@ -417,20 +471,29 @@ onMounted(async () => {
     window.electronAPI.onUpdateDownloaded(() => {
         downloadingUpdate.value = false
     })
+    // Checks now also run on their own (launch, login, every four hours), so
+    // "nothing found" is only worth saying when the user asked. A background
+    // check must stay invisible.
     window.electronAPI.onUpdateNotAvailable(() => {
-        if (checkingForUpdateTimeout) clearTimeout(checkingForUpdateTimeout)
-        showUpdateNotAvailable.value = true
         checkingForUpdate.value = false
+        if (!updatingNow.value) {
+            return
+        }
+        showUpdateNotAvailable.value = true
         setTimeout(() => {
             showUpdateNotAvailable.value = false
         }, 5000)
     })
     window.electronAPI.onAutoUpdaterError(async () => {
-        if (checkingForUpdateTimeout) clearTimeout(checkingForUpdateTimeout)
-        showUpdateNotAvailable.value = true
-        showErrorOnUpdateRequest.value = true
         checkingForUpdate.value = false
         downloadingUpdate.value = false
+        // updateNow() reports its own failure with the main process's message;
+        // this catch is for the checks the user never triggered.
+        if (updatingNow.value) {
+            return
+        }
+        showUpdateNotAvailable.value = true
+        showErrorOnUpdateRequest.value = true
         setTimeout(() => {
             showUpdateNotAvailable.value = false
             showErrorOnUpdateRequest.value = false
@@ -491,7 +554,7 @@ watch(activityTrackingEnabled, (enabled) => {
                     </div>
                     <div class="flex items-center gap-3">
                         <div class="text-xs text-muted-foreground">
-                            Everything is stored on this computer.
+                            Sessions and history stay on this computer.
                         </div>
                         <SecondaryButton
                             size="small"
@@ -556,6 +619,26 @@ watch(activityTrackingEnabled, (enabled) => {
                         </div>
                     </div>
                 </div>
+                <div class="border-t border-border-primary px-4 py-3">
+                    <div class="flex items-center justify-between gap-4">
+                        <div class="min-w-0">
+                            <div class="text-sm font-medium">Two-factor authentication</div>
+                            <div class="text-xs text-muted-foreground">
+                                <template v-if="totpConfigured">
+                                    An authenticator app is enrolled on this computer.
+                                </template>
+                                <template v-else>No authenticator app enrolled yet.</template>
+                            </div>
+                        </div>
+                        <SecondaryButton
+                            size="small"
+                            data-testid="account_reset_2fa_button"
+                            :disabled="!totpConfigured"
+                            @click="openResetTotpModal()">
+                            Reset 2FA
+                        </SecondaryButton>
+                    </div>
+                </div>
             </SettingsGroup>
 
             <SettingsGroup title="Appearance" :icon="PaintBrushIcon">
@@ -578,29 +661,27 @@ watch(activityTrackingEnabled, (enabled) => {
                     as="label"
                     title="Group similar sessions"
                     description="Combine sessions with the same description and project in the list">
-                    <Switch
-                        v-model="groupSimilarTimeEntriesSetting"
-                        name="group_similar_time_entries" />
+                    <Switch v-model="groupSimilarSessionsSetting" name="group_similar_sessions" />
                 </SettingsRow>
+            </SettingsGroup>
+
+            <SettingsGroup title="Sessions & Activity" :icon="ComputerDesktopIcon">
                 <SettingsRow
                     as="label"
                     title="Show Work Widget"
                     description="A small floating window with the running work session">
-                    <Switch v-model="isWidgetActivated" name="remember" />
+                    <Switch v-model="isWidgetActivated" name="widget_activated" />
                 </SettingsRow>
                 <SettingsRow
                     as="label"
                     title="Show Tray / Menu Bar Session"
                     description="The running work session in the system tray or menu bar">
-                    <Switch v-model="isTrayTimerActivated" name="tray_timer" />
+                    <Switch v-model="isTrayTimerActivated" name="tray_timer_activated" />
                 </SettingsRow>
-            </SettingsGroup>
-
-            <SettingsGroup title="Tracking" :icon="ClockIcon">
                 <SettingsRow
                     as="label"
                     title="Enable Idle Detection"
-                    description="Ask what to do with the time you were away while a work session runs">
+                    description="Ask what to do with the time you were idle while a work session runs">
                     <Switch v-model="idleDetectionEnabled" name="idleDetection" />
                 </SettingsRow>
                 <!-- Always shown: idle time is left out of activity even without the prompt -->
@@ -685,16 +766,6 @@ watch(activityTrackingEnabled, (enabled) => {
 
             <ActivityRulesSection />
 
-            <SettingsGroup title="Privacy" :icon="ShieldCheckIcon">
-                <SettingsRow as="label" title="Enable Error Reporting">
-                    <template #description>
-                        Sends crash reports to Sentry, with a privacy-masked replay when an error
-                        occurs. Applies after a restart.
-                    </template>
-                    <Switch v-model="errorReportingEnabled" name="errorReporting" />
-                </SettingsRow>
-            </SettingsGroup>
-
             <SettingsGroup title="Updates" :icon="ArrowPathIcon">
                 <!-- Flathub delivers updates for the Flatpak, so the app's own updater is off -->
                 <div v-if="isFlatpak" class="space-y-2 px-4 py-3 text-sm text-muted-foreground">
@@ -748,14 +819,18 @@ watch(activityTrackingEnabled, (enabled) => {
                             </div>
                         </PrimaryButton>
                         <SecondaryButton
-                            v-else
-                            :disabled="checkingForUpdate || downloadingUpdate"
-                            @click="triggerUpdate">
+                            v-if="!updateReady"
+                            :disabled="updatingNow || checkingForUpdate || downloadingUpdate"
+                            @click="updateNow">
                             <div class="flex items-center">
                                 <LoadingSpinner
-                                    v-if="checkingForUpdate || downloadingUpdate"></LoadingSpinner>
+                                    v-if="
+                                        updatingNow || checkingForUpdate || downloadingUpdate
+                                    "></LoadingSpinner>
                                 <span v-if="downloadingUpdate">Downloading update...</span>
-                                <span v-else>Check for updates</span>
+                                <span v-else>{{
+                                    updatingNow ? 'Checking for updates...' : 'Update now'
+                                }}</span>
                             </div>
                         </SecondaryButton>
                         <div v-if="showUpdateNotAvailable" class="flex text-sm text-text-primary">
@@ -763,6 +838,9 @@ watch(activityTrackingEnabled, (enabled) => {
                             <span v-if="showErrorOnUpdateRequest"
                                 >There was an error while fetching the update.</span
                             >
+                        </div>
+                        <div v-if="updateNowError" class="flex text-sm text-text-primary">
+                            {{ updateNowError }}
                         </div>
                         <button
                             class="text-xs text-text-tertiary hover:text-text-primary transition-colors"
@@ -1102,6 +1180,49 @@ watch(activityTrackingEnabled, (enabled) => {
                 <div class="flex items-center">
                     <LoadingSpinner v-if="isDeletingIconCache"></LoadingSpinner>
                     <span>{{ isDeletingIconCache ? 'Clearing...' : 'Clear Cache' }}</span>
+                </div>
+            </PrimaryButton>
+        </div>
+    </Modal>
+
+    <!-- Reset 2FA Confirmation Modal -->
+    <Modal
+        :show="showResetTotpModal"
+        :maxWidth="'2xl'"
+        :closeable="!resettingTotp"
+        @close="showResetTotpModal = false">
+        <div class="px-6 py-4">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+                Reset Two-Factor Authentication
+            </div>
+
+            <div class="text-sm text-muted-foreground space-y-3">
+                <p>
+                    Use this when the authenticator app you enrolled is no longer available - a new
+                    phone, a wiped device, or a lost app. The enrolled authenticator is removed from
+                    this computer and you sign in again, where a new one is offered for scanning.
+                </p>
+                <p>
+                    Your Google credentials, sessions and history are untouched. Signing in again
+                    still needs your Google account.
+                </p>
+                <p class="text-red-500 font-medium">This action cannot be undone.</p>
+                <p v-if="resetTotpError" class="text-sm text-error">{{ resetTotpError }}</p>
+            </div>
+        </div>
+
+        <div
+            class="flex flex-row justify-end px-6 py-4 border-t space-x-2 border-card-background-separator bg-default-background rounded-b-2xl text-end">
+            <SecondaryButton :disabled="resettingTotp" @click="showResetTotpModal = false"
+                >Cancel</SecondaryButton
+            >
+            <PrimaryButton
+                :disabled="resettingTotp"
+                class="bg-red-600 hover:bg-red-700"
+                @click="confirmResetTotp">
+                <div class="flex items-center">
+                    <LoadingSpinner v-if="resettingTotp"></LoadingSpinner>
+                    <span>{{ resettingTotp ? 'Resetting...' : 'Reset 2FA' }}</span>
                 </div>
             </PrimaryButton>
         </div>

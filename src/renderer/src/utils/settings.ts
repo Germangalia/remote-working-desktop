@@ -8,7 +8,6 @@ export interface AppSettings {
     idleDetectionEnabled: boolean
     idleThresholdMinutes: number
     activityTrackingEnabled: boolean
-    errorReportingEnabled: boolean
     updateChannel: UpdateChannel
     autoInstallUpdatesEnabled: boolean
     activityRetentionDays: number
@@ -20,7 +19,6 @@ export const isTrayTimerActivated = ref(true)
 export const idleDetectionEnabled = ref(true)
 export const idleThresholdMinutes = ref(5)
 export const activityTrackingEnabled = ref(false) // Off by default
-export const errorReportingEnabled = ref(false) // Off by default
 export const updateChannel = ref<UpdateChannel>('stable')
 export const autoInstallUpdatesEnabled = ref(true)
 /** Days recorded activity is kept; 0 keeps it forever */
@@ -42,7 +40,6 @@ export async function initializeSettings() {
             idleDetectionEnabled.value = result.data.idleDetectionEnabled
             idleThresholdMinutes.value = result.data.idleThresholdMinutes
             activityTrackingEnabled.value = result.data.activityTrackingEnabled
-            errorReportingEnabled.value = result.data.errorReportingEnabled
             updateChannel.value = result.data.updateChannel
             autoInstallUpdatesEnabled.value = result.data.autoInstallUpdatesEnabled
             activityRetentionDays.value = result.data.activityRetentionDays
@@ -73,10 +70,6 @@ export async function initializeSettings() {
 
         watch(activityTrackingEnabled, (value) => {
             updateSetting({ activityTrackingEnabled: value })
-        })
-
-        watch(errorReportingEnabled, (value) => {
-            updateSetting({ errorReportingEnabled: value })
         })
 
         watch(updateChannel, (value) => {

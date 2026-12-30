@@ -1,5 +1,6 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import { getMainWindow } from '../mainWindow'
+import { runUpdateCheck } from '../autoUpdater'
 import {
     getAuthStatus,
     startLogin,
@@ -7,6 +8,7 @@ import {
     getTotpEnrollment,
     clearPending2FA,
     signOut,
+    resetTotp2FA,
     SESSION_TTL_MS,
 } from './session'
 import { getOauthClientIdHint, saveOauthCredentials } from './credentials'
@@ -78,6 +80,9 @@ export function registerOauthIpcHandlers(): void {
                 // The gate (App.vue) only refreshes on a session-changed push,
                 // so tell it the state changed: signedIn just flipped true.
                 notifySessionChanged({ ok: true })
+                // Login is one of the automatic update triggers. Silent: a check the
+                // user never asked for must not surface an error on the way in.
+                void runUpdateCheck('login')
             }
             return { success: true, data: result }
         } catch (error) {
@@ -103,6 +108,24 @@ export function registerOauthIpcHandlers(): void {
             await signOut()
             // The gate only refreshes on a push, so send it: signedIn is false now.
             notifySessionChanged({ ok: false, error: 'You have been signed out.' })
+            return { success: true, data: undefined }
+        } catch (error) {
+            const message = error instanceof Error ? error.message : 'Unknown error occurred'
+            return { success: false, error: message }
+        }
+    })
+
+    ipcMain.handle('resetTotp2FA', async () => {
+        try {
+            // Same shape as a sign-out: the reset ends the session, so the timer
+            // that belongs to it is cancelled and the gate is pushed back to
+            // the sign-in screen, where a new authenticator is offered.
+            cancelSessionExpiryTimer()
+            await resetTotp2FA()
+            notifySessionChanged({
+                ok: false,
+                error: 'The authenticator was removed. Sign in again to enrol a new one.',
+            })
             return { success: true, data: undefined }
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Unknown error occurred'

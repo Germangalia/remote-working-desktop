@@ -12,14 +12,14 @@ describe('commandPaletteCommands', () => {
         const commands = createNavigationCommands(navigate)
 
         expect(commands.map((c) => c.id)).toEqual([
-            'nav-time',
+            'nav-work',
             'nav-calendar',
             'nav-statistics',
             'nav-settings',
         ])
 
         commands[0]!.action()
-        expect(navigate).toHaveBeenCalledWith('/time')
+        expect(navigate).toHaveBeenCalledWith('/work')
     })
 
     it('shows start/continue when inactive and stop when active', () => {

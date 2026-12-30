@@ -588,7 +588,8 @@ defineExpose({ openEditor })
                 v-if="!activityTrackingEnabled"
                 class="mb-4 rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
                 <p class="text-xs text-yellow-700 dark:text-yellow-200">
-                    Activity rules need window activity tracking. Enable it under Tracking above.
+                    Activity rules need window activity tracking. Enable it under Sessions &
+                    Activity above.
                 </p>
             </div>
 

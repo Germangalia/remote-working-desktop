@@ -1,5 +1,5 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
-import TimePage from '../pages/TimePage.vue'
+import WorkPage from '../pages/WorkPage.vue'
 import CalendarPage from '../pages/CalendarPage.vue'
 import StatisticsPage from '../pages/StatisticsPage.vue'
 import SettingsPage from '../pages/SettingsPage.vue'
@@ -7,12 +7,12 @@ import SettingsPage from '../pages/SettingsPage.vue'
 const routes = [
     {
         path: '/',
-        redirect: '/time',
+        redirect: '/work',
     },
     {
-        path: '/time',
-        name: 'time',
-        component: TimePage,
+        path: '/work',
+        name: 'work',
+        component: WorkPage,
     },
     {
         path: '/calendar',

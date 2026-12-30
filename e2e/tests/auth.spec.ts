@@ -5,8 +5,8 @@ test.describe('Authentication gate', () => {
         page,
     }) => {
         // Under E2E_TESTING the Google OAuth gate resolves to already-signed-in, so a
-        // brand new profile skips the login screen and lands on the time page.
-        await page.waitForURL(/#\/time/, { timeout: 10000 })
+        // brand new profile skips the login screen and lands on the work page.
+        await page.waitForURL(/#\/work/, { timeout: 10000 })
         await expect(page.getByText(/no work running/i)).toBeVisible({ timeout: 10000 })
     })
 
@@ -32,9 +32,9 @@ test.describe('Main app', () => {
         await expect(footer).toBeVisible({ timeout: 10000 })
     })
 
-    test('shows the time page by default', async ({ page }) => {
-        await page.waitForURL(/#\/time/, { timeout: 5000 })
-        expect(page.url()).toContain('#/time')
+    test('shows the work page by default', async ({ page }) => {
+        await page.waitForURL(/#\/work/, { timeout: 5000 })
+        expect(page.url()).toContain('#/work')
     })
 
     test('shows the sidebar navigation', async ({ page }) => {

@@ -1,0 +1,207 @@
+name: Build/beta prerelease Electron app
+
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+jobs:
+    release:
+        runs-on: ${{ matrix.os }}
+
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - os: macos-latest
+                      platform: mac
+                      arch: arm64
+                    - os: macos-15-intel
+                      platform: mac
+                      arch: x64
+                    - os: ubuntu-latest
+                      platform: linux
+                      arch: x64
+                    - os: ubuntu-24.04-arm
+                      platform: linux
+                      arch: arm64
+                    - os: windows-latest
+                      platform: windows
+                      arch: x64
+                    - os: windows-11-arm
+                      platform: windows
+                      arch: arm64
+
+        steps:
+            - name: Check out Git repository
+              uses: actions/checkout@v3
+
+            - name: Install system FPM (Linux ARM64)
+              if: matrix.platform == 'linux' && matrix.arch == 'arm64'
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y ruby ruby-dev rubygems build-essential
+                  sudo gem install --no-document fpm
+
+            - name: Install Node.js
+              uses: actions/setup-node@v3
+              with:
+                  node-version: 22
+
+            # Beta version: keep the stable major.minor.patch, append
+            # -beta.<run-number> so each main push produces an ordered prerelease.
+            - name: Set beta version
+              id: version
+              shell: bash
+              run: |
+                  BASE=$(node -p "require('./package.json').version")
+                  # Strip any existing prerelease suffix (e.g. -beta.42) to avoid
+                  # stacking; the patch part of the version stays as-is.
+                  BASE=$(echo "$BASE" | sed 's/-.*$//')
+                  BETA="${BASE}-beta.${GITHUB_RUN_NUMBER}"
+                  echo "beta=$BETA" >> "$GITHUB_OUTPUT"
+                  echo "tag=v${BETA}" >> "$GITHUB_OUTPUT"
+                  npm version "$BETA" --no-git-tag-version
+
+            - name: Install dependencies
+              run: npm install
+
+            - name: Build
+              run: npm run build
+
+            - name: Run Electron Builder (Windows)
+              if: matrix.platform == 'windows'
+              run: npx electron-builder --windows --${{ matrix.arch }} --publish never
+              env:
+                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  # Pre-release GitHub release; the publish config's releaseType
+                  # would otherwise mark it as a stable release, which
+                  # flatpak.yml's !prerelease guard then ships to Flathub.
+                  EP_PRE_RELEASE: 'true'
+
+            - name: Run Electron Builder (Linux x64)
+              if: matrix.platform == 'linux' && matrix.arch == 'x64'
+              run: npx electron-builder --linux deb tar.gz rpm --x64 --publish never
+              env:
+                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  EP_PRE_RELEASE: 'true'
+
+            - name: Run Electron Builder (Linux ARM64)
+              if: matrix.platform == 'linux' && matrix.arch == 'arm64'
+              run: npx electron-builder --linux deb tar.gz rpm --arm64 --publish never
+              env:
+                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  USE_SYSTEM_FPM: 'true'
+                  EP_PRE_RELEASE: 'true'
+
+            - name: Run Electron Builder (macOS)
+              if: matrix.platform == 'mac'
+              run: |
+                  echo "$API_KEY" > apple.p8
+                  npx electron-builder --mac --${{ matrix.arch }} --publish never
+              env:
+                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+                  CSC_LINK: ${{ secrets.MAC_CERTS }}
+                  CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
+                  API_KEY: ${{ secrets.API_KEY }}
+                  APPLE_API_KEY: apple.p8
+                  APPLE_API_KEY_ID: ${{ secrets.API_KEY_ID }}
+                  APPLE_API_ISSUER: ${{ secrets.API_KEY_ISSUER_ID }}
+                  EP_PRE_RELEASE: 'true'
+
+            - name: Upload release artifacts
+              uses: actions/upload-artifact@v4
+              with:
+                  name: beta-release-${{ matrix.platform }}-${{ matrix.arch }}
+                  path: |
+                      dist/*.dmg
+                      dist/*.zip
+                      dist/*.exe
+                      dist/*.deb
+                      dist/*.rpm
+                      dist/*.tar.gz
+                      dist/*.blockmap
+                      dist/latest-*.yml
+                      dist/latest-mac.yml
+                      dist/latest.yml
+                  if-no-files-found: ignore
+
+    merge-update-ymls:
+        needs: release
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out Git repository
+              uses: actions/checkout@v3
+
+            - name: Install Node.js
+              uses: actions/setup-node@v3
+              with:
+                  node-version: 22
+
+            - name: Install yaml package
+              run: npm install --no-save --ignore-scripts yaml
+
+            - name: Download all release artifacts
+              uses: actions/download-artifact@v4
+              with:
+                  path: beta-release-artifacts
+                  pattern: beta-release-*
+
+            - name: List downloaded artifacts
+              run: find beta-release-artifacts -type f | sort
+
+            # Recomputed here instead of passed from the matrix job: a matrix job's
+            # outputs arrive as an array, and the tag is pure package.json version +
+            # run number, which is identical in every job of the same run.
+            - name: Get beta tag
+              id: tag
+              shell: bash
+              run: |
+                  BASE=$(node -p "require('./package.json').version" | sed 's/-.*$//')
+                  TAG="v${BASE}-beta.${GITHUB_RUN_NUMBER}"
+                  echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+                  echo "tag=$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+            - name: Merge macOS update yml files
+              run: |
+                  MAC_YMLS=$(find beta-release-artifacts -name 'latest-*-mac.yml' | sort)
+                  MAC_COUNT=$(echo "$MAC_YMLS" | wc -l)
+                  if [ "$MAC_COUNT" -ge 2 ]; then
+                    node scripts/merge-update-ymls.js --prefer-arch arm64 merged-latest-mac.yml $MAC_YMLS
+                  else
+                    cp $(echo "$MAC_YMLS" | head -1) merged-latest-mac.yml
+                  fi
+
+            - name: Merge Windows update yml files
+              run: |
+                  WIN_YMLS=$(find beta-release-artifacts -name 'latest-*.yml' ! -name 'latest-*-mac.yml' ! -name 'latest-linux.yml' ! -name 'latest-linux-*.yml' | sort)
+                  WIN_COUNT=$(echo "$WIN_YMLS" | wc -l)
+                  if [ "$WIN_COUNT" -ge 2 ]; then
+                    node scripts/merge-update-ymls.js --prefer-arch x64 merged-latest.yml $WIN_YMLS
+                  else
+                    cp $(echo "$WIN_YMLS" | head -1) merged-latest.yml
+                  fi
+
+            - name: Upload beta prerelease
+              env:
+                  GH_TOKEN: ${{ secrets.GH_TOKEN }}
+              run: |
+                  TAG="${{ steps.tag.outputs.tag }}"
+                  # Create the prerelease once, then clobber-upload everything
+                  # into it. --prerelease is what flatpak.yml's !prerelease
+                  # guard keys off; a stable release would leak to Flathub.
+                  # A re-run of the same workflow run reuses its run number, so the
+                  # tag may already exist: reuse it rather than failing the job.
+                  gh release view "$TAG" >/dev/null 2>&1 || \
+                    gh release create "$TAG" --title "$TAG" --prerelease
+                  find beta-release-artifacts -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.tar.gz' -o -name '*.blockmap' \) -print0 | \
+                    xargs -0 -r gh release upload "$TAG" --clobber
+                  find beta-release-artifacts -type f \( -name 'latest-*-mac.yml' -o -name 'latest-*.yml' \) -print0 | \
+                    xargs -0 -r gh release upload "$TAG" --clobber
+                  for FILE in merged-latest-mac.yml merged-latest.yml; do
+                    if [ -f "$FILE" ]; then
+                      ASSET_NAME="${FILE#merged-}"
+                      mv "$FILE" "$ASSET_NAME"
+                      gh release upload "$TAG" "$ASSET_NAME" --clobber
+                    fi
+                  done
