@@ -23,7 +23,10 @@
     </ul>
   </description>
   <launchable type="desktop-id">io.remoteworking.Remoteworking.desktop</launchable>
-  <url type="homepage">https://www.remoteworking.io</url>
+  <!-- No project website yet, so the repository is the home. Pointing this at
+       remoteworking.io made the appstream lint fail: the domain is parked, its
+       TLS endpoint answers inconsistently, and it is not ours. -->
+  <url type="homepage">https://github.com/Germangalia/remote-working-desktop</url>
   <url type="bugtracker">https://github.com/Germangalia/remote-working-desktop/issues</url>
   <url type="vcs-browser">https://github.com/Germangalia/remote-working-desktop</url>
   <content_rating type="oars-1.1"/>
@@ -48,8 +51,8 @@
   </screenshots>
   <!-- Add an entry for every release; Flathub shows these as the changelog. -->
   <releases>
-    <release version="0.3.2" date="2026-08-06">
-      <url type="details">https://github.com/Germangalia/remote-working-desktop/releases/tag/v0.3.2</url>
+    <release version="0.0.70" date="2026-12-30">
+      <url type="details">https://github.com/Germangalia/remote-working-desktop/releases/tag/v0.0.70</url>
     </release>
   </releases>
 </component>

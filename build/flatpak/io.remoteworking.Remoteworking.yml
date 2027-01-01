@@ -70,8 +70,8 @@ modules:
             only-arches:
                 - x86_64
             dest: remoteworking
-            url: https://github.com/Germangalia/remote-working-desktop/releases/download/v0.3.2/remoteworking-x64.tar.gz
-            sha256: REPLACE_WITH_SHA256_OF_REMOTE_WORKING_X64_TARBALL
+            url: https://github.com/Germangalia/remote-working-desktop/releases/download/v0.0.70/remoteworking-x64.tar.gz
+            sha256: ace269ae8a8b6b88548cb5f02249c5e55d9033d93f76d40f25c6c7a6a7842d7e
             x-checker-data:
                 type: json
                 url: https://api.github.com/repos/Germangalia/remote-working-desktop/releases/latest
@@ -83,8 +83,8 @@ modules:
             only-arches:
                 - aarch64
             dest: remoteworking
-            url: https://github.com/Germangalia/remote-working-desktop/releases/download/v0.3.2/remoteworking-arm64.tar.gz
-            sha256: REPLACE_WITH_SHA256_OF_REMOTE_WORKING_ARM64_TARBALL
+            url: https://github.com/Germangalia/remote-working-desktop/releases/download/v0.0.70/remoteworking-arm64.tar.gz
+            sha256: b7b76e56a99a0be5c23db4aae1290ca2131cf46c9ad6ca7a8b588ed78ba79767
             x-checker-data:
                 type: json
                 url: https://api.github.com/repos/Germangalia/remote-working-desktop/releases/latest
