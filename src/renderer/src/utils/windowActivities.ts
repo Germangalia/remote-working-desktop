@@ -59,7 +59,7 @@ export async function getWindowActivityTimeline(
  * `onError` fire: the confirmation modal keeps the reason on screen instead of
  * closing and leaving the data untouched, as if it had been deleted.
  */
-function orThrow(result: { success: boolean; error?: string }, fallback: string): void {
+export function orThrow(result: { success: boolean; error?: string }, fallback: string): void {
     if (result.success) return
     throw new Error(result.error?.trim() || fallback)
 }
