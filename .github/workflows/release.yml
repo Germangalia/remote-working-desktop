@@ -107,8 +107,21 @@ jobs:
             # tries to import "" as a certificate file, resolves it to the project
             # directory and fails with "<repo root> not a file". So export these
             # only when the secret is non-empty: signing and notarization switch on
-            # by themselves once the secrets exist, and stay cleanly skipped until
-            # then. Secrets go in as env vars, never interpolated into the script.
+            # by themselves once the secrets exist. Secrets go in as env vars, never
+            # interpolated into the script.
+            #
+            # Publishing unsigned is the intended state for this project: the app
+            # ships from the GitHub release only, and signing needs a paid Apple
+            # Developer ID certificate. `mac.identity: null` in electron-builder.yml
+            # skips signing outright, so a missing MAC_CERTS is not a failure - the
+            # macOS legs stay green. What it costs is stated in README.md and in the
+            # release notes: Gatekeeper asks the user for "Open Anyway", automatic
+            # updates are switched off on macOS (Squirrel.Mac will not install into
+            # an unsigned app), and every new version needs that step again.
+            # The steps below stay wired so that configuring MAC_CERTS plus the
+            # Apple API secrets turns signing and notarization back on without
+            # touching the workflows - but with `identity: null` in the config that
+            # certificate is ignored, so delete that key there first.
             - name: Configure macOS signing and notarization
               if: matrix.platform == 'mac'
               shell: bash
@@ -125,7 +138,7 @@ jobs:
                       echo "CSC_LINK=$(printf '%s' "$MAC_CERTS" | tr -d '\n\r')" >> "$GITHUB_ENV"
                       echo "macOS certificate secret found - signing enabled"
                   else
-                      echo "MAC_CERTS secret missing - building unsigned"
+                      echo "MAC_CERTS secret not configured - publishing the macOS build unsigned"
                   fi
                   if [ -n "$MAC_CERTS_PASSWORD" ]; then
                       echo "CSC_KEY_PASSWORD=$MAC_CERTS_PASSWORD" >> "$GITHUB_ENV"
@@ -152,6 +165,21 @@ jobs:
               run: npx electron-builder --mac --${{ matrix.arch }} --publish never
               env:
                   GH_TOKEN: ${{ secrets.GH_TOKEN || github.token }}
+
+            # electron-builder-notarize writes the reason a notarization was
+            # rejected to `notarization-error.log` in the working directory and
+            # then throws. The runner disappears with it, and `.gitignore` has
+            # `*.log*`, so without this upload the only trace of "Apple said no"
+            # is a stack trace that does not say why.
+            - name: Upload notarization failure log
+              if: ${{ failure() && matrix.platform == 'mac' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: notarization-error-mac-${{ matrix.arch }}
+                  path: |
+                      notarization-error.log
+                      **/notarization-error.log
+                  if-no-files-found: ignore
 
             - name: Upload release artifacts
               uses: actions/upload-artifact@v4
@@ -262,7 +290,7 @@ jobs:
                       echo "CSC_LINK=$(printf '%s' "$MAC_CERTS" | tr -d '\n\r')" >> "$GITHUB_ENV"
                       echo "macOS certificate secret found - signing enabled"
                   else
-                      echo "MAC_CERTS secret missing - building unsigned"
+                      echo "MAC_CERTS secret not configured - publishing the macOS build unsigned"
                   fi
                   if [ -n "$MAC_CERTS_PASSWORD" ]; then
                       echo "CSC_KEY_PASSWORD=$MAC_CERTS_PASSWORD" >> "$GITHUB_ENV"
@@ -294,6 +322,20 @@ jobs:
                       sleep 30
                   done
                   exit 1
+
+            # Same reason as in the matrix leg: a rejected notarization leaves its
+            # explanation in a log file the runner takes with it. Reached only when
+            # all three attempts failed, since `failure()` is false when this step
+            # was skipped by the `needed` check.
+            - name: Upload notarization failure log
+              if: failure()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: notarization-error-mac-retry-${{ matrix.arch }}
+                  path: |
+                      notarization-error.log
+                      **/notarization-error.log
+                  if-no-files-found: ignore
 
             - name: Upload retried macOS artifacts
               if: steps.needed.outputs.needed == 'true'
