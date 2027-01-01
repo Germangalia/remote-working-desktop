@@ -4,6 +4,7 @@ import { disableInstallOnQuit } from './autoUpdater'
 import { validateNewActivityPeriod } from './db/schema'
 import { saveMergedActivityPeriod } from './activityPeriodWriter'
 import { getAppSettings } from './settings'
+import { isE2ETesting } from './env'
 import { pauseActivityTracking, resumeActivityTracking } from './activityTracker'
 
 // Helper functions for formatting (replicate UI package functionality for main process)
@@ -24,6 +25,27 @@ function formatDuration(seconds: number): string {
 /** Formats an ISO timestamp as local HH:mm:ss for the idle dialog. */
 function formatTime(isoString: string): string {
     return new Date(isoString).toTimeString().slice(0, 8)
+}
+
+/**
+ * Idle seconds the monitor should treat as real.
+ *
+ * powerMonitor.getSystemIdleTime() reports the *operating system's* idle clock —
+ * how long nobody has touched the mouse or keyboard. On a developer machine that
+ * is usually far past any threshold, so an end-to-end run would boot already idle
+ * and the 1s poll would react to whatever the host did outside the test.
+ *
+ * Under E2E the host clock is replaced by `powerMonitor.e2eIdleSeconds`, which a
+ * test hands over when it wants the polling path to fire on its own terms. It
+ * starts at "someone is here" (0). Power events are emitted by the test directly
+ * and carry their own timing, so the seam never touches them.
+ */
+function systemIdleSeconds(): number {
+    if (isE2ETesting()) {
+        const override = (powerMonitor as { e2eIdleSeconds?: number }).e2eIdleSeconds
+        return typeof override === 'number' && Number.isFinite(override) ? override : 0
+    }
+    return powerMonitor.getSystemIdleTime()
 }
 
 let idleCheckInterval: NodeJS.Timeout | null = null
@@ -223,7 +245,7 @@ function clearIdleCheckInterval() {
 function restartIdleCheckInterval() {
     clearIdleCheckInterval()
     idleCheckInterval = setInterval(() => {
-        const idleTime = powerMonitor.getSystemIdleTime()
+        const idleTime = systemIdleSeconds()
 
         if (idleTime >= idleThreshold) {
             transitionToIdle(new Date(Date.now() - idleTime * 1000))
@@ -245,7 +267,7 @@ function startIdleMonitoring() {
     idleStartTime = null
 
     // Check current idle state immediately to set correct initial state
-    const currentIdleTime = powerMonitor.getSystemIdleTime()
+    const currentIdleTime = systemIdleSeconds()
     if (currentIdleTime >= idleThreshold) {
         // System is already idle when monitoring starts
         isIdle = true

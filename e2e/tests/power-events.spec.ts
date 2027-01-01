@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/electron-test'
-import { startTimer, stubIdleDialog } from '../fixtures/idle-helpers'
+import { startTimer, stubIdleDialog, simulateLock, simulateUnlock } from '../fixtures/idle-helpers'
 
 // Coverage for the platform-specific power events tracked in remoteworking-desktop#126:
 // - macOS fast user switching (user-did-resign-active / user-did-become-active)
@@ -16,14 +16,12 @@ test('macOS session resign/become-active drives idle transitions like lock/unloc
     await startTimer(page, electronApp)
     await stubIdleDialog(electronApp, 0)
 
-    await electronApp.evaluate(({ ipcMain, powerMonitor }) => {
+    await electronApp.evaluate(({ ipcMain }) => {
         ipcMain.emit('updateIdleThreshold', null, 0.05) // 3 seconds
-        powerMonitor.emit('user-did-resign-active')
     })
+    await simulateLock(electronApp, 'user-did-resign-active', 60)
     await page.waitForTimeout(5000)
-    await electronApp.evaluate(({ powerMonitor }) => {
-        powerMonitor.emit('user-did-become-active')
-    })
+    await simulateUnlock(electronApp, 'user-did-become-active')
 
     await expect
         .poll(async () => electronApp.evaluate(() => globalThis.__idleDialogCalls), {
