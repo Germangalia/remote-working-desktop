@@ -55,14 +55,26 @@ function handleRefresh() {
     refetchTimeline()
 }
 
+// Stays open with the reason when the delete fails, instead of closing as if it worked.
+const deleteRangeError = ref('')
+
 function openDeleteRangeModal() {
+    deleteRangeError.value = ''
     showDeleteRangeModal.value = true
 }
 
 function confirmDeleteRange() {
     deleteWindowActivitiesInRange(
         { start: dateRange.value.start, end: dateRange.value.end },
-        { onSettled: () => (showDeleteRangeModal.value = false) }
+        {
+            onSuccess: () => (showDeleteRangeModal.value = false),
+            onError: (error) => {
+                deleteRangeError.value =
+                    error instanceof Error && error.message
+                        ? error.message
+                        : 'Could not delete window activities for this date range.'
+            },
+        }
     )
 }
 
@@ -477,6 +489,9 @@ const totalTime = computed(() => {
                     >.
                 </p>
                 <p class="text-red-500 font-medium">This action cannot be undone.</p>
+                <p v-if="deleteRangeError" class="text-sm text-error" role="alert">
+                    {{ deleteRangeError }}
+                </p>
             </div>
         </div>
 
