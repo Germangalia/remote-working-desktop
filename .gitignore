@@ -13,6 +13,9 @@ out
 # Playwright output (debug screenshots, failure artifacts)
 test-results/
 
+# Working scratch: test logs, native-module backups. Never part of the app.
+.scratch/
+
 # Flatpak test builds
 .flatpak-build/
 .flatpak-builder/
