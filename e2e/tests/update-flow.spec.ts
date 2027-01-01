@@ -22,6 +22,29 @@ function emitUpdateDownloaded(electronApp: ElectronApplication, version: string)
     }, version)
 }
 
+/**
+ * Answer `getUpdateSupport` the way an unsigned macOS release does.
+ *
+ * The handler lives in the main process (src/main/index.ts), so it is replaced
+ * there rather than faked in the renderer: every step the app actually takes -
+ * `initializeAppUpdateState`, the preload bridge, the Settings branch - still
+ * runs, and only the answer about this build changes. E2E always reports the
+ * build as updatable, because it runs unpackaged against Electron's own
+ * bundle, so this is the only way to reach the other branch at all.
+ */
+function stubUnsignedMacosUpdateSupport(electronApp: ElectronApplication) {
+    return electronApp.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('getUpdateSupport')
+        ipcMain.handle('getUpdateSupport', () => ({
+            automaticUpdatesSupported: false,
+            reason:
+                'This macOS build is not code-signed, so macOS will not let it update itself. ' +
+                'Download the new version from the GitHub release instead.',
+            releasesUrl: 'https://github.com/Germangalia/remote-working-desktop/releases',
+        }))
+    })
+}
+
 function getInstallOnQuit(electronApp: ElectronApplication): Promise<boolean> {
     return electronApp.evaluate(({ app }) => {
         const { createRequire } = process.getBuiltinModule('module')
@@ -31,6 +54,38 @@ function getInstallOnQuit(electronApp: ElectronApplication): Promise<boolean> {
 }
 
 test.describe('Update flow', () => {
+    test('an unsigned macOS build says so instead of offering updates', async ({
+        electronApp,
+        page,
+    }) => {
+        await stubUnsignedMacosUpdateSupport(electronApp)
+        // The answer is read once when the renderer starts up, so the page has to
+        // load after the stub is in place.
+        await page.reload()
+        await page.waitForURL(/.*#\/.*/, { timeout: 10000 })
+        await page.evaluate(() => (window.location.hash = '#/settings'))
+        await page.waitForTimeout(1000)
+
+        const updates = page.getByText('Updates', { exact: true })
+        await expect(updates).toBeVisible({ timeout: 10000 })
+        await expect(
+            page.getByText('code-signed, so macOS will not let it update itself')
+        ).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Open the releases page' })).toHaveAttribute(
+            'href',
+            'https://github.com/Germangalia/remote-working-desktop/releases'
+        )
+
+        // Nothing that could start an update is left on screen, in Settings or in
+        // the sidebar: Squirrel.Mac would fail partway through installing it.
+        await expect(page.getByRole('button', { name: 'Update now' })).toHaveCount(0)
+        await expect(
+            page.getByRole('switch', { name: 'Install updates automatically' })
+        ).toHaveCount(0)
+        await expect(page.getByText('Other versions…')).toHaveCount(0)
+        await expect(page.getByTestId('sidebar-update-button')).toBeHidden()
+    })
+
     test('toggle before download controls whether that update installs on quit', async ({
         electronApp,
         page,

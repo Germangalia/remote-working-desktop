@@ -4,6 +4,10 @@ import { ref, watch } from 'vue'
 import { CheckCircleIcon } from '@heroicons/vue/20/solid'
 import { LoadingSpinner } from '@solidtime/ui'
 
+/* Every mutation in the app — saving a session, deleting tracked activity,
+   clearing the icon cache — shows up here, not only app updates. The wording
+   has to cover all of them: calling a deleted activity log "Updates pending"
+   reads like the app is being updated. */
 const variables = useMutationState({
     filters: { status: 'pending' },
     select: (mutation) => mutation.state.variables,
@@ -32,8 +36,10 @@ function scheduleHideUpdateProgressBar() {
             class="text-muted-foreground text-sm font-medium flex items-center space-x-2 px-2">
             <LoadingSpinner v-if="variables.length > 0" class="h-4 w-4 mr-0"></LoadingSpinner>
             <CheckCircleIcon v-else class="h-4 w-4"></CheckCircleIcon>
-            <span v-if="variables.length"> {{ variables.length }} Updates pending </span>
-            <span v-else> Updated Successfully </span>
+            <span v-if="variables.length"
+                >{{ variables.length }} change{{ variables.length === 1 ? '' : 's' }} saving…</span
+            >
+            <span v-else>Saved</span>
         </div>
     </Transition>
 </template>

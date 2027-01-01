@@ -31,9 +31,13 @@ import {
     activityRetentionDays,
 } from '../utils/settings.ts'
 import {
+    automaticUpdatesReason,
+    automaticUpdatesSupported,
     installingUpdate,
     installUpdate,
-    updateInstallsAutomatically,
+    releasesUrl,
+    updateInstallMessage,
+    updatePreferenceChanged,
     updateReady,
     updateVersion,
 } from '../utils/appUpdate.ts'
@@ -46,7 +50,7 @@ import {
     useDeleteActivityPeriodsInRangeMutation,
     useClearIconCacheMutation,
 } from '../utils/windowActivities.ts'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { dayjs } from '../utils/dayjs.ts'
 import {
     ArrowPathIcon,
@@ -65,34 +69,38 @@ import type { XWinExtensionStatus } from '../../../preload/interface'
 const isFlatpak = window.electronAPI.isFlatpak
 const preferredColor = usePreferredColorScheme()
 
-const { data } = useQuery({
+const {
+    data,
+    isPending: isFetchingData,
+    isError: accountLookupFailed,
+} = useQuery({
     queryKey: ['me'],
     queryFn: () => getMe(),
 })
 
 const appVersion = ref('')
-const showUpdateNotAvailable = ref(false)
 const checkingForUpdate = ref(false)
 const downloadingUpdate = ref(false)
-const showErrorOnUpdateRequest = ref(false)
+// How the last check the user asked for ended. Both answers are temporary, so one
+// timer owns both: a failed check that follows a "nothing found" replaces that line
+// instead of leaving two messages stacked under the button.
+const updateCheckOutcome = ref<'notAvailable' | 'failed' | ''>('')
+let updateCheckOutcomeTimer: ReturnType<typeof setTimeout> | undefined
+
+function reportUpdateOutcome(outcome: 'notAvailable' | 'failed') {
+    clearTimeout(updateCheckOutcomeTimer)
+    updateCheckOutcome.value = outcome
+    updateCheckOutcomeTimer = setTimeout(() => {
+        updateCheckOutcome.value = ''
+    }, 5000)
+}
+
 // True while the manual "Update now" call is running in the main process.
 const updatingNow = ref(false)
 const updateNowError = ref('')
 const showPermissionModal = ref(false)
 const showManualInstructionsModal = ref(false)
 
-const updateInstallMessage = computed(() =>
-    updateInstallsAutomatically.value
-        ? 'It installs automatically when you quit the app.'
-        : 'Automatic installation was off when this update downloaded. Use Restart & Update.'
-)
-
-const updatePreferenceChanged = computed(
-    () =>
-        updateInstallsAutomatically.value !== null &&
-        autoInstallUpdatesEnabled.value !== updateInstallsAutomatically.value
-)
-const showGrantPermissionButton = ref(false)
 const hasPermission = ref(false)
 const activityTrackingSupported = ref(true)
 const activityTrackingUnsupportedReason = ref('')
@@ -237,11 +245,46 @@ function computeRange(minutes: number) {
     return { start, end }
 }
 
+/**
+ * Why the last delete attempt failed, per confirmation modal. A delete that fails
+ * has to stay on screen with the reason: closing the modal made it look like the
+ * data was gone.
+ */
+const deleteErrors = ref<Record<string, string>>({})
+
+function clearDeleteError(key: string): void {
+    if (deleteErrors.value[key]) {
+        const rest = { ...deleteErrors.value }
+        delete rest[key]
+        deleteErrors.value = rest
+    }
+}
+
+function openWindowActivitiesModal(): void {
+    clearDeleteError('windowActivities')
+    showDeleteWindowActivitiesModal.value = true
+}
+
+function openActivityPeriodsModal(): void {
+    clearDeleteError('activityPeriods')
+    showDeleteActivityPeriodsModal.value = true
+}
+
+function openIconCacheModal(): void {
+    clearDeleteError('iconCache')
+    showDeleteIconCacheModal.value = true
+}
+
+function deleteFailure(error: unknown, fallback: string): string {
+    return error instanceof Error && error.message ? error.message : fallback
+}
+
 function openWindowActivitiesRangeModal(option: TimeRangeOption) {
     const range = computeRange(option.minutes)
     selectedRangeLabel.value = option.label
     selectedRangeStart.value = range.start
     selectedRangeEnd.value = range.end
+    clearDeleteError('windowActivitiesRange')
     showDeleteWindowActivitiesRangeModal.value = true
 }
 
@@ -250,20 +293,37 @@ function openActivityPeriodsRangeModal(option: TimeRangeOption) {
     selectedRangeLabel.value = option.label
     selectedRangeStart.value = range.start
     selectedRangeEnd.value = range.end
+    clearDeleteError('activityPeriodsRange')
     showDeleteActivityPeriodsRangeModal.value = true
 }
 
 function confirmDeleteWindowActivitiesRange() {
     deleteWindowActivitiesInRange(
         { start: selectedRangeStart.value, end: selectedRangeEnd.value },
-        { onSettled: () => (showDeleteWindowActivitiesRangeModal.value = false) }
+        {
+            onSuccess: () => (showDeleteWindowActivitiesRangeModal.value = false),
+            onError: (error) => {
+                deleteErrors.value.windowActivitiesRange = deleteFailure(
+                    error,
+                    'Could not delete window activities for this time range.'
+                )
+            },
+        }
     )
 }
 
 function confirmDeleteActivityPeriodsRange() {
     deleteActivityPeriodsInRange(
         { start: selectedRangeStart.value, end: selectedRangeEnd.value },
-        { onSettled: () => (showDeleteActivityPeriodsRangeModal.value = false) }
+        {
+            onSuccess: () => (showDeleteActivityPeriodsRangeModal.value = false),
+            onError: (error) => {
+                deleteErrors.value.activityPeriodsRange = deleteFailure(
+                    error,
+                    'Could not delete activity periods for this time range.'
+                )
+            },
+        }
     )
 }
 
@@ -272,14 +332,15 @@ type ReleaseInfo = { version: string; tag: string; prerelease: boolean; publishe
 const showVersionPicker = ref(false)
 const releases = ref<ReleaseInfo[]>([])
 const releasesError = ref('')
+const loadingReleases = ref(false)
 const selectedReleaseTag = ref('')
 const downloadingVersion = ref(false)
+// Everything except what is already installed. The picker is the escape hatch from
+// the channel rule - a Stable user who wants a beta on purpose can have one, and
+// each beta is labelled as such. The channel setting still decides what the
+// automatic checks pick up.
 const availableReleases = computed(() =>
-    releases.value.filter(
-        (release) =>
-            release.version !== appVersion.value &&
-            (updateChannel.value === 'beta' || !release.prerelease)
-    )
+    releases.value.filter((release) => release.version !== appVersion.value)
 )
 
 watch(availableReleases, (available) => {
@@ -289,14 +350,23 @@ watch(availableReleases, (available) => {
 })
 
 async function openVersionPicker() {
+    // Every open starts clean: a message left from an earlier attempt would
+    // otherwise reappear over a list that loaded fine this time.
     showVersionPicker.value = true
-    if (releases.value.length > 0) return
     releasesError.value = ''
-    const result = await window.electronAPI.listReleases()
-    if (result.success && result.releases) {
-        releases.value = result.releases
-    } else {
-        releasesError.value = result.error || 'Failed to load releases.'
+    if (releases.value.length > 0) return
+    loadingReleases.value = true
+    try {
+        const result = await window.electronAPI.listReleases()
+        if (result.success && result.releases) {
+            releases.value = result.releases
+        } else {
+            releasesError.value = result.error || 'Failed to load the list of releases.'
+        }
+    } catch {
+        releasesError.value = 'Failed to load the list of releases.'
+    } finally {
+        loadingReleases.value = false
     }
 }
 
@@ -327,8 +397,7 @@ async function updateNow() {
     updatingNow.value = true
     checkingForUpdate.value = true
     updateNowError.value = ''
-    showUpdateNotAvailable.value = false
-    showErrorOnUpdateRequest.value = false
+    updateCheckOutcome.value = ''
     const result = await window.electronAPI.updateNow()
     updatingNow.value = false
     checkingForUpdate.value = false
@@ -337,10 +406,10 @@ async function updateNow() {
         return
     }
     if (result.notAvailable) {
-        showUpdateNotAvailable.value = true
-        setTimeout(() => {
-            showUpdateNotAvailable.value = false
-        }, 5000)
+        // The main process also broadcasts 'updateNotAvailable' for this same
+        // check. reportUpdateOutcome() replaces the earlier flash instead of
+        // arming a second timer over it.
+        reportUpdateOutcome('notAvailable')
         return
     }
     updateNowError.value = result.error || 'The update could not be installed.'
@@ -359,7 +428,6 @@ async function handleActivityTrackingToggle(enabled: boolean) {
     } else {
         // Disabling activity tracking
         window.electronAPI.updateActivityTrackingEnabled(enabled)
-        showGrantPermissionButton.value = false
     }
 }
 
@@ -369,7 +437,6 @@ async function requestPermission() {
 
     if (granted) {
         hasPermission.value = true
-        showGrantPermissionButton.value = false
     } else {
         // Permission request failed - show manual instructions
         showManualInstructionsModal.value = true
@@ -378,12 +445,10 @@ async function requestPermission() {
 
 function enableWithoutPermission() {
     showPermissionModal.value = false
-    showGrantPermissionButton.value = true
 }
 
 function closeManualInstructions() {
     showManualInstructionsModal.value = false
-    showGrantPermissionButton.value = true
 }
 
 function reopenPermissionModal() {
@@ -419,85 +484,122 @@ async function runXWinExtensionAction(action: 'install' | 'enable') {
 
 function confirmDeleteWindowActivities() {
     deleteAllWindowActivities(undefined, {
-        onSettled: () => (showDeleteWindowActivitiesModal.value = false),
+        onSuccess: () => (showDeleteWindowActivitiesModal.value = false),
+        onError: (error) => {
+            deleteErrors.value.windowActivities = deleteFailure(
+                error,
+                'Could not delete window activities.'
+            )
+        },
     })
 }
 
 function confirmDeleteActivityPeriods() {
     deleteAllActivityPeriods(undefined, {
-        onSettled: () => (showDeleteActivityPeriodsModal.value = false),
+        onSuccess: () => (showDeleteActivityPeriodsModal.value = false),
+        onError: (error) => {
+            deleteErrors.value.activityPeriods = deleteFailure(
+                error,
+                'Could not delete activity periods.'
+            )
+        },
     })
 }
 
 function confirmDeleteIconCache() {
     clearIconCache(undefined, {
-        onSettled: () => (showDeleteIconCacheModal.value = false),
+        onSuccess: () => (showDeleteIconCacheModal.value = false),
+        onError: (error) => {
+            deleteErrors.value.iconCache = deleteFailure(error, 'Could not clear the icon cache.')
+        },
     })
 }
 
+/**
+ * Mount order: listeners first, then the lookups.
+ *
+ * Four update listeners are added here and each one now hands back the remover,
+ * kept below and run on unmount. Without that, every time this page is created
+ * again - signing out tears the whole signed-in tree down, signing back in builds
+ * it again - another set piles onto the IPC channel, and one update event reaches
+ * the page several times over. The listeners go in before anything is awaited
+ * because none of them depends on a lookup, and an update event that arrives
+ * while the lookups are still running should not be missed.
+ *
+ * The lookups themselves run concurrently. They are independent, and one failing
+ * (a slow disk, a not-yet-ready permission service) must not stop the rest of the
+ * screen from filling in - hence Promise.allSettled rather than a chain of awaits.
+ */
+let removeUpdateListeners: (() => void)[] = []
+
 onMounted(async () => {
+    removeUpdateListeners = [
+        window.electronAPI.onUpdateAvailable(() => {
+            checkingForUpdate.value = false
+            downloadingUpdate.value = true
+        }),
+        // The shared appUpdate state flips updateReady; only the local
+        // downloading indicator is handled here.
+        window.electronAPI.onUpdateDownloaded(() => {
+            downloadingUpdate.value = false
+        }),
+        window.electronAPI.onUpdateNotAvailable(() => {
+            checkingForUpdate.value = false
+            // Checks also run on their own (launch, login, every four hours), so
+            // "nothing found" is only worth saying when the user asked. A background
+            // check must stay invisible.
+            if (!updatingNow.value) {
+                return
+            }
+            reportUpdateOutcome('notAvailable')
+        }),
+        window.electronAPI.onAutoUpdaterError(() => {
+            checkingForUpdate.value = false
+            downloadingUpdate.value = false
+            // updateNow() reports its own failure with the main process's message;
+            // this catch is for the checks the user never triggered. A background
+            // error is not "no update available", so only the error line shows.
+            if (updatingNow.value) {
+                return
+            }
+            reportUpdateOutcome('failed')
+        }),
+    ]
+
     appVersion.value = await window.electronAPI.getAppVersion()
 
-    // Show the masked Google client id if credentials are already configured.
-    await loadOauthClientIdHint()
+    await Promise.allSettled([
+        // The masked Google client id, when credentials are already configured.
+        loadOauthClientIdHint(),
+        // The gate only, so the reset row can say whether anything is enrolled.
+        window.electronAPI.getAuthStatus().then((authStatus) => {
+            if (authStatus.success) totpConfigured.value = authStatus.data.totpConfigured
+        }),
+        window.electronAPI.getActivityTrackingSupport().then((support) => {
+            activityTrackingSupported.value = support.supported
+            if (!support.supported) {
+                activityTrackingUnsupportedReason.value =
+                    support.reason || 'Activity tracking is not supported on this platform.'
+            }
+        }),
+    ])
 
-    // The gate only, so the reset row can say whether anything is enrolled.
-    const authStatus = await window.electronAPI.getAuthStatus()
-    if (authStatus.success) totpConfigured.value = authStatus.data.totpConfigured
-
-    // Check platform support for activity tracking
-    const support = await window.electronAPI.getActivityTrackingSupport()
-    activityTrackingSupported.value = support.supported
-    if (!support.supported) {
-        activityTrackingUnsupportedReason.value =
-            support.reason || 'Activity tracking is not supported on this platform.'
-    }
-
-    // Check permission status on mount
+    // Permission and the GNOME extension come after the support answer, because
+    // the extension check only means something on a platform that supports tracking.
     if (activityTrackingEnabled.value) {
         hasPermission.value = await window.electronAPI.checkScreenRecordingPermission()
     }
-
     if (activityTrackingSupported.value) {
         await refreshXWinExtensionStatus()
     }
+})
 
-    window.electronAPI.onUpdateAvailable(() => {
-        checkingForUpdate.value = false
-        downloadingUpdate.value = true
-    })
-    // The shared appUpdate state flips updateReady; only the local
-    // downloading indicator is handled here.
-    window.electronAPI.onUpdateDownloaded(() => {
-        downloadingUpdate.value = false
-    })
-    // Checks now also run on their own (launch, login, every four hours), so
-    // "nothing found" is only worth saying when the user asked. A background
-    // check must stay invisible.
-    window.electronAPI.onUpdateNotAvailable(() => {
-        checkingForUpdate.value = false
-        if (!updatingNow.value) {
-            return
-        }
-        showUpdateNotAvailable.value = true
-        setTimeout(() => {
-            showUpdateNotAvailable.value = false
-        }, 5000)
-    })
-    window.electronAPI.onAutoUpdaterError(async () => {
-        checkingForUpdate.value = false
-        downloadingUpdate.value = false
-        // updateNow() reports its own failure with the main process's message;
-        // this catch is for the checks the user never triggered. A background
-        // error is not "no update available", so only the error line shows.
-        if (updatingNow.value) {
-            return
-        }
-        showErrorOnUpdateRequest.value = true
-        setTimeout(() => {
-            showErrorOnUpdateRequest.value = false
-        }, 5000)
-    })
+onBeforeUnmount(() => {
+    clearTimeout(updateCheckOutcomeTimer)
+    for (const remove of removeUpdateListeners) {
+        remove()
+    }
+    removeUpdateListeners = []
 })
 
 // Watch for idle detection settings changes and notify main process
@@ -564,8 +666,21 @@ watch(activityTrackingEnabled, (enabled) => {
                         </SecondaryButton>
                     </div>
                 </div>
+                <!-- The rows below (Google sign-in, 2FA) never depend on the account
+                     lookup, so they stay on screen while it runs or if it fails; only
+                     the name and email come from it. -->
+                <div v-if="isFetchingData" class="border-t border-border-primary px-4 py-3">
+                    <div class="text-xs text-muted-foreground">Loading account…</div>
+                </div>
+                <div
+                    v-else-if="accountLookupFailed"
+                    class="border-t border-border-primary px-4 py-3">
+                    <p class="text-sm text-error" role="alert">
+                        Could not load the account details for this computer.
+                    </p>
+                </div>
                 <div v-if="signOutError" class="border-t border-border-primary px-4 py-3">
-                    <div class="text-xs font-medium text-red-500">{{ signOutError }}</div>
+                    <p class="text-sm text-error" role="alert">{{ signOutError }}</p>
                 </div>
                 <div class="border-t border-border-primary px-4 py-3">
                     <div class="flex items-center justify-between gap-4">
@@ -646,7 +761,7 @@ watch(activityTrackingEnabled, (enabled) => {
                         System default: {{ preferredColor }}
                     </template>
                     <Select id="theme" v-model="themeSetting">
-                        <SelectTrigger class="w-40">
+                        <SelectTrigger class="w-40" aria-label="Theme">
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -726,6 +841,7 @@ watch(activityTrackingEnabled, (enabled) => {
                     </template>
                     <Switch
                         v-model="activityTrackingEnabled"
+                        aria-label="Enable Window Activity Tracking"
                         :disabled="activityTrackingToggleDisabled"
                         name="activityTracking" />
                 </SettingsRow>
@@ -774,82 +890,127 @@ watch(activityTrackingEnabled, (enabled) => {
                         or <code>flatpak update</code>.
                     </div>
                 </div>
-                <SettingsRow
-                    v-if="!isFlatpak"
-                    title="Update channel"
-                    description="Beta receives pre-release versions early. Switching back to Stable updates to the newest stable release, but never downgrades; pick a specific older release under “Other versions…”.">
-                    <Select id="updateChannel" v-model="updateChannel">
-                        <SelectTrigger class="w-40">
-                            <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="stable">Stable</SelectItem>
-                            <SelectItem value="beta">Beta</SelectItem>
-                        </SelectContent>
-                    </Select>
-                </SettingsRow>
-                <SettingsRow
-                    v-if="!isFlatpak"
-                    as="label"
-                    title="Install updates automatically when quitting">
-                    <Switch v-model="autoInstallUpdatesEnabled" name="autoInstall" />
-                </SettingsRow>
-                <div v-if="!isFlatpak" class="space-y-2 px-4 py-3">
-                    <div v-if="appVersion" class="text-sm text-muted-foreground">
+                <!--
+                    getUpdateSupport answers asynchronously, so the group waits for
+                    it instead of guessing: showing the controls first and removing
+                    them a moment later reads as a bug on the builds that cannot
+                    update themselves.
+                -->
+                <div
+                    v-else-if="automaticUpdatesSupported === null"
+                    class="space-y-2 px-4 py-3 text-sm text-muted-foreground">
+                    <div v-if="appVersion">Current version: {{ appVersion }}</div>
+                </div>
+                <!--
+                    A macOS build published without a code signature cannot update
+                    itself: Squirrel.Mac refuses to install an update into an unsigned
+                    app. The main process says so through getUpdateSupport, and the
+                    release page replaces the controls.
+                -->
+                <div v-else-if="!automaticUpdatesSupported" class="space-y-2 px-4 py-3 text-sm">
+                    <div v-if="appVersion" class="text-muted-foreground">
                         Current version: {{ appVersion }}
                     </div>
-                    <div v-if="updateReady" class="text-sm text-text-primary">
-                        Update{{ updateVersion ? ` ${updateVersion}` : '' }} ready —
-                        {{ updateInstallMessage }}
-                        <span v-if="updatePreferenceChanged" class="text-text-tertiary">
-                            Your new preference applies to future updates.
-                        </span>
+                    <div class="text-yellow-700 dark:text-yellow-200">
+                        {{ automaticUpdatesReason }}
                     </div>
-                    <div class="flex items-center gap-4">
-                        <PrimaryButton
-                            v-if="updateReady"
-                            :disabled="installingUpdate"
-                            @click="installUpdate">
-                            <div class="flex items-center">
-                                <LoadingSpinner v-if="installingUpdate"></LoadingSpinner>
-                                <span>{{
-                                    installingUpdate ? 'Restarting...' : 'Restart & Update'
-                                }}</span>
-                            </div>
-                        </PrimaryButton>
-                        <SecondaryButton
-                            v-if="!updateReady"
-                            :disabled="updatingNow || checkingForUpdate || downloadingUpdate"
-                            @click="updateNow">
-                            <div class="flex items-center">
-                                <LoadingSpinner
-                                    v-if="
-                                        updatingNow || checkingForUpdate || downloadingUpdate
-                                    "></LoadingSpinner>
-                                <span v-if="downloadingUpdate">Downloading update...</span>
-                                <span v-else>{{
-                                    updatingNow ? 'Checking for updates...' : 'Update now'
-                                }}</span>
-                            </div>
-                        </SecondaryButton>
-                        <div
-                            v-if="showUpdateNotAvailable || showErrorOnUpdateRequest"
-                            class="flex text-sm text-text-primary">
-                            <span v-if="showUpdateNotAvailable">No update available.</span>
-                            <span v-if="showErrorOnUpdateRequest"
-                                >There was an error while fetching the update.</span
-                            >
-                        </div>
-                        <div v-if="updateNowError" class="flex text-sm text-text-primary">
-                            {{ updateNowError }}
-                        </div>
-                        <button
-                            class="text-xs text-text-tertiary hover:text-text-primary transition-colors"
-                            @click="openVersionPicker">
-                            Other versions…
-                        </button>
-                    </div>
+                    <a
+                        v-if="releasesUrl"
+                        :href="releasesUrl"
+                        target="_blank"
+                        rel="noreferrer"
+                        class="text-sky-700 hover:underline dark:text-sky-300">
+                        Open the releases page
+                    </a>
                 </div>
+                <template v-else>
+                    <SettingsRow
+                        title="Update channel"
+                        description="Beta receives pre-release versions early. Switching back to Stable updates to the newest stable release, but never downgrades; pick a specific older release under “Other versions…”.">
+                        <Select id="updateChannel" v-model="updateChannel">
+                            <SelectTrigger class="w-40" aria-label="Update channel">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="stable">Stable</SelectItem>
+                                <SelectItem value="beta">Beta</SelectItem>
+                            </SelectContent>
+                        </Select>
+                    </SettingsRow>
+                    <SettingsRow as="label" title="Install updates automatically when quitting">
+                        <Switch v-model="autoInstallUpdatesEnabled" name="autoInstall" />
+                    </SettingsRow>
+                    <div class="space-y-2 px-4 py-3">
+                        <div v-if="appVersion" class="text-sm text-muted-foreground">
+                            Current version: {{ appVersion }}
+                        </div>
+                        <div v-if="updateReady" class="text-sm text-text-primary">
+                            Update{{ updateVersion ? ` ${updateVersion}` : '' }} ready —
+                            {{ updateInstallMessage }}
+                            <span v-if="updatePreferenceChanged" class="text-text-tertiary">
+                                Your new preference applies to future updates.
+                            </span>
+                        </div>
+                        <div class="flex items-center gap-4">
+                            <PrimaryButton
+                                v-if="updateReady"
+                                :disabled="installingUpdate"
+                                @click="installUpdate">
+                                <div class="flex items-center">
+                                    <LoadingSpinner v-if="installingUpdate"></LoadingSpinner>
+                                    <span>{{
+                                        installingUpdate ? 'Restarting...' : 'Restart & Update'
+                                    }}</span>
+                                </div>
+                            </PrimaryButton>
+                            <SecondaryButton
+                                v-if="!updateReady"
+                                :disabled="updatingNow || checkingForUpdate || downloadingUpdate"
+                                @click="updateNow">
+                                <div class="flex items-center">
+                                    <LoadingSpinner
+                                        v-if="
+                                            updatingNow || checkingForUpdate || downloadingUpdate
+                                        "></LoadingSpinner>
+                                    <span v-if="downloadingUpdate">Downloading update...</span>
+                                    <span v-else>{{
+                                        updatingNow ? 'Checking for updates...' : 'Update now'
+                                    }}</span>
+                                </div>
+                            </SecondaryButton>
+                            <!-- One line, whichever case it reports. A failure says so in
+                                 error colour; "nothing found" is neutral. -->
+                            <p
+                                v-if="updateCheckOutcome === 'notAvailable'"
+                                class="text-sm text-muted-foreground"
+                                role="status">
+                                No update available.
+                            </p>
+                            <p
+                                v-else-if="updateCheckOutcome === 'failed'"
+                                class="text-sm text-error"
+                                role="alert">
+                                There was an error while fetching the update.
+                            </p>
+                            <p v-else-if="updateNowError" class="text-sm text-error" role="alert">
+                                {{ updateNowError }}
+                                <a
+                                    v-if="releasesUrl"
+                                    :href="releasesUrl"
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    class="text-sky-700 hover:underline dark:text-sky-300">
+                                    Open the releases page
+                                </a>
+                            </p>
+                            <button
+                                class="text-xs text-text-tertiary hover:text-text-primary transition-colors"
+                                @click="openVersionPicker">
+                                Other versions…
+                            </button>
+                        </div>
+                    </div>
+                </template>
             </SettingsGroup>
 
             <SettingsGroup title="Data Management" :icon="CircleStackIcon">
@@ -877,7 +1038,7 @@ watch(activityTrackingEnabled, (enabled) => {
                         <Button
                             variant="outline"
                             class="rounded-r-none border-r-0"
-                            @click="showDeleteWindowActivitiesModal = true">
+                            @click="openWindowActivitiesModal">
                             Delete All
                         </Button>
                         <DropdownMenu v-model:open="showWindowActivitiesDropdown">
@@ -910,7 +1071,7 @@ watch(activityTrackingEnabled, (enabled) => {
                         <Button
                             variant="outline"
                             class="rounded-r-none border-r-0"
-                            @click="showDeleteActivityPeriodsModal = true">
+                            @click="openActivityPeriodsModal">
                             Delete All
                         </Button>
                         <DropdownMenu v-model:open="showActivityPeriodsDropdown">
@@ -937,22 +1098,20 @@ watch(activityTrackingEnabled, (enabled) => {
                     </div>
                 </SettingsRow>
                 <SettingsRow title="Icon Cache" description="Clear cached application icons">
-                    <Button variant="outline" @click="showDeleteIconCacheModal = true">
-                        Clear Cache
-                    </Button>
+                    <Button variant="outline" @click="openIconCacheModal"> Clear Cache </Button>
                 </SettingsRow>
             </SettingsGroup>
         </div>
     </div>
 
-    <!-- Screen Recording Permission Modal -->
+    <!-- Manual version picker ("Other versions…") -->
     <Modal
         :show="showVersionPicker"
         :maxWidth="'2xl'"
         :closeable="!downloadingVersion"
         @close="showVersionPicker = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Install another version
             </div>
             <div class="text-sm text-muted-foreground mb-4">
@@ -960,7 +1119,7 @@ watch(activityTrackingEnabled, (enabled) => {
                 with data created by newer versions.
             </div>
             <Select v-model="selectedReleaseTag">
-                <SelectTrigger class="w-56">
+                <SelectTrigger class="w-56" aria-label="Version to install">
                     <SelectValue placeholder="Select a version" />
                 </SelectTrigger>
                 <SelectContent>
@@ -972,13 +1131,27 @@ watch(activityTrackingEnabled, (enabled) => {
                     </SelectItem>
                 </SelectContent>
             </Select>
-            <div v-if="releasesError" class="mt-3 text-xs text-red-400">{{ releasesError }}</div>
+            <!-- The list arrives over the network, so say what the empty picker means:
+                 still loading, nothing published besides this version, or the lookup failed. -->
+            <p v-if="loadingReleases" class="mt-3 text-sm text-muted-foreground" role="status">
+                Loading the list of releases…
+            </p>
+            <p v-else-if="releasesError" class="mt-3 text-sm text-error" role="alert">
+                {{ releasesError }}
+            </p>
+            <p
+                v-else-if="availableReleases.length === 0"
+                class="mt-3 text-sm text-muted-foreground">
+                No other published version was found.
+            </p>
             <div class="mt-6 flex justify-end space-x-2">
                 <SecondaryButton :disabled="downloadingVersion" @click="showVersionPicker = false">
                     Cancel
                 </SecondaryButton>
                 <PrimaryButton
-                    :disabled="!selectedReleaseTag || downloadingVersion"
+                    :disabled="
+                        !selectedReleaseTag || downloadingVersion || availableReleases.length === 0
+                    "
                     @click="downloadSelectedVersion">
                     <div class="flex items-center">
                         <LoadingSpinner v-if="downloadingVersion"></LoadingSpinner>
@@ -989,9 +1162,19 @@ watch(activityTrackingEnabled, (enabled) => {
         </div>
     </Modal>
 
-    <Modal :show="showPermissionModal" :maxWidth="'2xl'" :closeable="false">
+    <!--
+        Dismissible, unlike the delete confirmations: nothing here is irreversible
+        and tracking is already on, so Escape means the same as "Continue Without
+        Permission". A modal nobody can close with the keyboard is the one thing a
+        notice like this should not be.
+    -->
+    <Modal
+        :show="showPermissionModal"
+        :maxWidth="'2xl'"
+        :closeable="true"
+        @close="enableWithoutPermission">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Improve Activity Tracking
             </div>
 
@@ -1027,7 +1210,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="true"
         @close="closeManualInstructions">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Manually Grant Screen Recording Permission
             </div>
 
@@ -1077,7 +1260,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="!isDeletingWindowActivities"
         @close="showDeleteWindowActivitiesModal = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Delete Window Activities
             </div>
 
@@ -1087,6 +1270,9 @@ watch(activityTrackingEnabled, (enabled) => {
                     remove all tracked application usage and window title data.
                 </p>
                 <p class="text-red-500 font-medium">This action cannot be undone.</p>
+                <p v-if="deleteErrors.windowActivities" class="text-sm text-error" role="alert">
+                    {{ deleteErrors.windowActivities }}
+                </p>
             </div>
         </div>
 
@@ -1116,7 +1302,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="!isDeletingActivityPeriods"
         @close="showDeleteActivityPeriodsModal = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Delete Activity Periods
             </div>
 
@@ -1126,6 +1312,9 @@ watch(activityTrackingEnabled, (enabled) => {
                     remove all idle and active period records.
                 </p>
                 <p class="text-red-500 font-medium">This action cannot be undone.</p>
+                <p v-if="deleteErrors.activityPeriods" class="text-sm text-error" role="alert">
+                    {{ deleteErrors.activityPeriods }}
+                </p>
             </div>
         </div>
 
@@ -1155,7 +1344,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="!isDeletingIconCache"
         @close="showDeleteIconCacheModal = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Clear Icon Cache
             </div>
 
@@ -1166,6 +1355,9 @@ watch(activityTrackingEnabled, (enabled) => {
                 </p>
                 <p class="text-xs text-muted-foreground">
                     Note: This is a safe operation and will not delete any activity data.
+                </p>
+                <p v-if="deleteErrors.iconCache" class="text-sm text-error" role="alert">
+                    {{ deleteErrors.iconCache }}
                 </p>
             </div>
         </div>
@@ -1193,7 +1385,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="!resettingTotp"
         @close="showResetTotpModal = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Reset Two-Factor Authentication
             </div>
 
@@ -1208,7 +1400,9 @@ watch(activityTrackingEnabled, (enabled) => {
                     still needs your Google account.
                 </p>
                 <p class="text-red-500 font-medium">This action cannot be undone.</p>
-                <p v-if="resetTotpError" class="text-sm text-error">{{ resetTotpError }}</p>
+                <p v-if="resetTotpError" class="text-sm text-error" role="alert">
+                    {{ resetTotpError }}
+                </p>
             </div>
         </div>
 
@@ -1236,7 +1430,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="!isDeletingWindowActivitiesRange"
         @close="showDeleteWindowActivitiesRangeModal = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Delete Window Activities
             </div>
 
@@ -1248,6 +1442,12 @@ watch(activityTrackingEnabled, (enabled) => {
                     for that period.
                 </p>
                 <p class="text-red-500 font-medium">This action cannot be undone.</p>
+                <p
+                    v-if="deleteErrors.windowActivitiesRange"
+                    class="text-sm text-error"
+                    role="alert">
+                    {{ deleteErrors.windowActivitiesRange }}
+                </p>
             </div>
         </div>
 
@@ -1277,7 +1477,7 @@ watch(activityTrackingEnabled, (enabled) => {
         :closeable="!isDeletingActivityPeriodsRange"
         @close="showDeleteActivityPeriodsRangeModal = false">
         <div class="px-6 py-4">
-            <div class="text-lg font-medium text-text-primary mb-4" role="heading">
+            <div class="text-lg font-medium text-text-primary mb-4" role="heading" :aria-level="2">
                 Delete Activity Periods
             </div>
 
@@ -1288,6 +1488,9 @@ watch(activityTrackingEnabled, (enabled) => {
                     >? This will permanently remove idle and active period records for that period.
                 </p>
                 <p class="text-red-500 font-medium">This action cannot be undone.</p>
+                <p v-if="deleteErrors.activityPeriodsRange" class="text-sm text-error" role="alert">
+                    {{ deleteErrors.activityPeriodsRange }}
+                </p>
             </div>
         </div>
 

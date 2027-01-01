@@ -23,11 +23,11 @@ import {
 import {
     installingUpdate,
     installUpdate,
-    updateInstallsAutomatically,
+    updateInstallMessage,
+    updatePreferenceChanged,
     updateReady,
     updateVersion,
 } from '../utils/appUpdate.ts'
-import { autoInstallUpdatesEnabled } from '../utils/settings.ts'
 
 const router = useRouter()
 const route = useRoute()
@@ -72,18 +72,6 @@ function navigateTo(path: string, event?: MouseEvent) {
         event.currentTarget.blur()
     }
 }
-
-const updateInstallMessage = computed(() =>
-    updateInstallsAutomatically.value
-        ? 'It installs automatically when you quit the app.'
-        : 'Automatic installation was off when this update downloaded. Use Restart & Update.'
-)
-
-const updatePreferenceChanged = computed(
-    () =>
-        updateInstallsAutomatically.value !== null &&
-        autoInstallUpdatesEnabled.value !== updateInstallsAutomatically.value
-)
 </script>
 
 <template>
