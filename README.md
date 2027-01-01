@@ -72,7 +72,8 @@ $ SOLIDTIME_DIR=../solidtime npm run dev:local
 # Unit tests
 $ npm run test:unit
 
-# End-to-end tests (launches the real Electron app)
+# End-to-end tests (launches the real Electron app; it builds first, because
+# the tests run the bundled app from out/, not the sources)
 $ npm run test:e2e
 ```
 
