@@ -102,6 +102,11 @@ const showPermissionModal = ref(false)
 const showManualInstructionsModal = ref(false)
 
 const hasPermission = ref(false)
+// Nothing about this row is known until the main process answers: not the support
+// note, not whether the switch may be used. Starting out as "supported" shows a
+// clickable switch for a few frames on Linux platforms that cannot track at all,
+// and a click there turns tracking on and opens the permission modal.
+const activityTrackingSupportKnown = ref(false)
 const activityTrackingSupported = ref(true)
 const activityTrackingUnsupportedReason = ref('')
 const showDeleteWindowActivitiesModal = ref(false)
@@ -193,7 +198,9 @@ async function saveOauthCredentials(): Promise<void> {
     }
 }
 const activityTrackingToggleDisabled = computed(
-    () => !activityTrackingSupported.value && !activityTrackingEnabled.value
+    () =>
+        !activityTrackingSupportKnown.value ||
+        (!activityTrackingSupported.value && !activityTrackingEnabled.value)
 )
 const { mutate: deleteAllWindowActivities, isPending: isDeletingWindowActivities } =
     useDeleteAllWindowActivitiesMutation()
@@ -577,6 +584,7 @@ onMounted(async () => {
         }),
         window.electronAPI.getActivityTrackingSupport().then((support) => {
             activityTrackingSupported.value = support.supported
+            activityTrackingSupportKnown.value = true
             if (!support.supported) {
                 activityTrackingUnsupportedReason.value =
                     support.reason || 'Activity tracking is not supported on this platform.'
