@@ -178,8 +178,10 @@ export interface IElectronAPI {
     hideMainWindow: () => void
     showMiniWindow: () => void
     hideMiniWindow: () => void
-    onUpdateAvailable: (callback: () => void) => void
-    onUpdateDownloaded: (callback: (update: DownloadedUpdate) => void) => void
+    /** Returns a cleanup function that removes the listener. */
+    onUpdateAvailable: (callback: () => void) => () => void
+    /** Returns a cleanup function that removes the listener. */
+    onUpdateDownloaded: (callback: (update: DownloadedUpdate) => void) => () => void
     updateAutoInstallUpdates: (
         enabled: boolean
     ) => Promise<{ success: boolean; appliesToCurrentUpdate: boolean; error?: string }>
@@ -195,19 +197,32 @@ export interface IElectronAPI {
      * `notAvailable` distinguishes "already up to date" from a real failure.
      */
     updateNow: () => Promise<{ success: boolean; notAvailable?: boolean; error?: string }>
-    onUpdateNotAvailable: (callback: () => void) => void
+    /** Returns a cleanup function that removes the listener. */
+    onUpdateNotAvailable: (callback: () => void) => () => void
     installUpdate: () => void
     startTimer: () => void
     stopTimer: () => void
     startBreak: () => void
     resumeAfterBreak: () => void
-    onAutoUpdaterError: (callback: (error: string | undefined) => Promise<void>) => void
+    /** Returns a cleanup function that removes the listener. */
+    onAutoUpdaterError: (callback: (error: string | undefined) => void) => () => void
     onStartTimer: (callback: () => void) => void
     onStopTimer: (callback: () => void) => void
     onStartBreak: (callback: () => void) => void
     onResumeAfterBreak: (callback: () => void) => void
     updateTrayState: (timeEntry: string, showTimer: boolean) => void
     updateAutoUpdater: () => void
+    /**
+     * Whether electron-updater can run in this install. A macOS build published
+     * without a code signature cannot — Squirrel.Mac will not install an update
+     * into it — so `reason` says why and `releasesUrl` points at the release page
+     * to download from instead.
+     */
+    getUpdateSupport: () => Promise<{
+        automaticUpdatesSupported: boolean
+        reason: string
+        releasesUrl: string
+    }>
     updateUpdateChannel: (channel: UpdateChannel) => Promise<{ success: boolean; error?: string }>
     updateIdleThreshold: (thresholdMinutes: number) => void
     updateIdleDetectionEnabled: (enabled: boolean) => void

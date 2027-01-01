@@ -1,12 +1,32 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for the main app bundle only
+  (app-builder-lib/out/mac/MacTargetHelper.js -> getEntitlements: the file
+  applied to the .app itself is `mac.entitlements`, then
+  `build/entitlements.mac.plist`, then electron-builder's own template).
+
+  No App Sandbox on purpose: this is a Developer ID distribution that must read
+  the user's own files and reach the network freely. The sandbox entitlements
+  that pair with it (com.apple.security.network.client, files/bookmarks) are
+  therefore not needed - hardened runtime does not gate outbound network.
+-->
 <plist version="1.0">
   <dict>
+    <!-- V8 JIT: required with a hardened runtime, or Electron aborts. -->
     <key>com.apple.security.cs.allow-jit</key>
     <true/>
+    <!-- Chromium/V8 executable memory. -->
     <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
     <true/>
-    <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+    <!-- better_sqlite3.node, @miniben90/x-win-*.node and usocket's uwrap.node
+         are third-party Mach-O binaries with no Team ID of ours. Without this,
+         the hardened runtime refuses them at dlopen with:
+         "mapping process and mapped file (non-platform) have different Team IDs".
+         electron-builder's own default template ships this key for the same
+         reason; dropping it is only safe once every native module is rebuilt
+         and signed by our own Team ID. -->
+    <key>com.apple.security.cs.disable-library-validation</key>
     <true/>
   </dict>
 </plist>

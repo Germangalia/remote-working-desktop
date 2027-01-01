@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements for everything nested inside the bundle: Electron Framework,
+  the GPU / Renderer / Plugin helper .app bundles, and every Mach-O binary
+  under Contents/ (app-builder-lib/out/mac/MacTargetHelper.js -> getEntitlements
+  applies `mac.entitlementsInherit`, then `build/entitlements.mac.inherit.plist`,
+  for any path that is not the .app itself).
+
+  Kept as a separate file from entitlements.mac.plist so the main app and the
+  nested binaries can diverge without one silently changing the other. Same
+  three keys today: the helper processes run V8 too, and Electron Framework is
+  the binary that loads the unpacked native modules.
+-->
+<plist version="1.0">
+  <dict>
+    <key>com.apple.security.cs.allow-jit</key>
+    <true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+    <key>com.apple.security.cs.disable-library-validation</key>
+    <true/>
+  </dict>
+</plist>

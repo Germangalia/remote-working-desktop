@@ -6,6 +6,7 @@ import { readFileSync } from 'fs'
 import path from 'path'
 import { isE2ETesting, isFlatpak } from './env'
 import { getAppSettings, type UpdateChannel } from './settings'
+import { getReleasesUrl, getUpdatableReleaseStatusCached } from './updatableRelease'
 
 let updaterLifecycleLoggingRegistered = false
 let channelSettingApplied: Promise<void> = Promise.resolve()
@@ -88,6 +89,32 @@ export function applyUpdateChannel(channel: UpdateChannel) {
 }
 
 /**
+ * Whether electron-updater may run in this install at all.
+ *
+ * Two cases stop it: the Flatpak build, which Flathub updates, and a macOS build
+ * that carries no real code signature - Squirrel.Mac refuses to install an update
+ * into an unsigned app, and Electron's docs say an unsigned or ad-hoc signed one
+ * "may behave inconsistently" rather than fail cleanly. macOS releases from this
+ * repository are unsigned on purpose (see src/main/updatableRelease.ts), so the
+ * updater stays off there and each version is downloaded by hand.
+ *
+ * The answer is read once from the installed bundle, which is also what
+ * getUpdateSupport hands to the renderer: no second source of truth that can
+ * drift from what electron-builder actually produced.
+ */
+function automaticUpdatesAllowed(): boolean {
+    return !isFlatpak() && getUpdatableReleaseStatusCached(app).automaticUpdatesSupported
+}
+
+/** The reply an explicit update request gets when the updater is off by design. */
+function unsupportedUpdateError(): string {
+    const reason = getUpdatableReleaseStatusCached(app).reason
+    return reason === ''
+        ? 'Automatic updates are not available in this build.'
+        : `${reason} Open ${getReleasesUrl()} in a browser.`
+}
+
+/**
  * The one place every automatic check goes through.
  *
  * It is silent: no OS notification, no dialog, nothing to confirm. The download
@@ -98,6 +125,10 @@ export function applyUpdateChannel(channel: UpdateChannel) {
  */
 export async function runUpdateCheck(source: string): Promise<void> {
     if (isFlatpak()) {
+        return
+    }
+    if (!automaticUpdatesAllowed()) {
+        log.info(`[updater] check (${source}) skipped: automatic updates are off in this build`)
         return
     }
     try {
@@ -122,6 +153,10 @@ export async function runUpdateCheck(source: string): Promise<void> {
  */
 export function startUpdateCheckTimer(): void {
     if (periodicCheckTimer !== null) {
+        return
+    }
+    if (!automaticUpdatesAllowed()) {
+        log.info('[updater] periodic check not armed: automatic updates are off in this build')
         return
     }
     periodicCheckTimer = setInterval(() => {
@@ -177,10 +212,14 @@ export function initializeAutoUpdater() {
             return { success: false, error: `Invalid update channel: ${String(channel)}` }
         }
         applyUpdateChannel(channel)
-        updater.checkForUpdatesAndNotify().catch((error) => {
-            const message = error instanceof Error ? error.message : String(error)
-            log.error(`[updater] checkForUpdatesAndNotify after channel switch: ${message}`)
-        })
+        // The setting is kept even when updates are off, so it is already right
+        // if a signed build arrives later. Only the check is skipped.
+        if (automaticUpdatesAllowed()) {
+            updater.checkForUpdatesAndNotify().catch((error) => {
+                const message = error instanceof Error ? error.message : String(error)
+                log.error(`[updater] checkForUpdatesAndNotify after channel switch: ${message}`)
+            })
+        }
         return { success: true }
     })
 
@@ -233,6 +272,9 @@ export function initializeAutoUpdater() {
         if (typeof tag !== 'string' || !/^v?[\w.-]+$/.test(tag)) {
             return { success: false, error: `Invalid tag: ${String(tag)}` }
         }
+        if (!automaticUpdatesAllowed()) {
+            return { success: false, error: unsupportedUpdateError() }
+        }
         log.info(`[updater] pinning feed to release ${tag} for manual (down)grade`)
         const ymlChannel = getConfiguredYmlChannel()
         if (ymlChannel) {
@@ -265,9 +307,13 @@ export function initializeAutoUpdater() {
         }
     })
 
+    const status = getUpdatableReleaseStatusCached(app)
     log.info(
-        `[updater] initialized (appVersion=${app.getVersion()}, isPackaged=${app.isPackaged}, platform=${process.platform})`
+        `[updater] initialized (appVersion=${app.getVersion()}, isPackaged=${app.isPackaged}, platform=${process.platform}, automaticUpdates=${status.automaticUpdatesSupported ? 'on' : 'off'})`
     )
+    if (!status.automaticUpdatesSupported) {
+        log.info(`[updater] automatic updates off: ${status.reason || 'not a packaged build'}`)
+    }
 }
 
 export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) {
@@ -291,6 +337,9 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
     // the reply carries the outcome so the button can show it without guessing from
     // the event stream.
     ipcMain.handle('updateNow', async () => {
+        if (!automaticUpdatesAllowed()) {
+            return { success: false, error: unsupportedUpdateError() }
+        }
         if (manualUpdateInFlight) {
             return { success: false, error: 'An update is already in progress.' }
         }
@@ -356,6 +405,13 @@ export function registerAutoUpdateListeners(mainWindow: Electron.BrowserWindow) 
     ipcMain.on('installUpdate', () => {
         if (installRequested) {
             log.info(`[updater] installUpdate IPC ignored, install already requested`)
+            return
+        }
+        if (!automaticUpdatesAllowed()) {
+            // Nothing was ever downloaded into this install, so there is nothing
+            // to install. The Settings UI hides the button; this is the guard.
+            log.info(`[updater] installUpdate IPC ignored: automatic updates are off in this build`)
+            sendToMainWindow('updateError', unsupportedUpdateError())
             return
         }
         installRequested = true

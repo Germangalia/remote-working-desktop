@@ -31,22 +31,36 @@ if (process.contextIsolated || true) {
             hideMiniWindow: () => ipcRenderer.send('hideMiniWindow'),
             showMainWindow: () => ipcRenderer.send('showMainWindow'),
             installUpdate: () => ipcRenderer.send('installUpdate'),
-            onUpdateAvailable: (callback) => ipcRenderer.on('updateAvailable', () => callback()),
-            onUpdateDownloaded: (callback) =>
-                ipcRenderer.on('updateDownloaded', (_event, update) => callback(update)),
+            onUpdateAvailable: (callback) => {
+                const listener = () => callback()
+                ipcRenderer.on('updateAvailable', listener)
+                return () => ipcRenderer.removeListener('updateAvailable', listener)
+            },
+            onUpdateDownloaded: (callback) => {
+                const listener = (_event, update) => callback(update)
+                ipcRenderer.on('updateDownloaded', listener)
+                return () => ipcRenderer.removeListener('updateDownloaded', listener)
+            },
             updateAutoInstallUpdates: (enabled: boolean) =>
                 ipcRenderer.invoke('updateAutoInstallUpdates', enabled),
             listReleases: () => ipcRenderer.invoke('listReleases'),
             cleanupOldActivity: () => ipcRenderer.invoke('cleanupOldActivity'),
             downloadVersion: (tag: string) => ipcRenderer.invoke('downloadVersion', tag),
             updateNow: () => ipcRenderer.invoke('updateNow'),
-            onUpdateNotAvailable: (callback) =>
-                ipcRenderer.on('updateNotAvailable', () => callback()),
-            onAutoUpdaterError: (callback) =>
-                ipcRenderer.on('updateError', (_event, value) => callback(value)),
+            onUpdateNotAvailable: (callback) => {
+                const listener = () => callback()
+                ipcRenderer.on('updateNotAvailable', listener)
+                return () => ipcRenderer.removeListener('updateNotAvailable', listener)
+            },
+            onAutoUpdaterError: (callback) => {
+                const listener = (_event, value) => callback(value)
+                ipcRenderer.on('updateError', listener)
+                return () => ipcRenderer.removeListener('updateError', listener)
+            },
             updateTrayState: (timeEntry: string, showTimer: boolean) =>
                 ipcRenderer.send('updateTrayState', timeEntry, showTimer),
             updateAutoUpdater: () => ipcRenderer.send('updateAutoUpdater'),
+            getUpdateSupport: () => ipcRenderer.invoke('getUpdateSupport'),
             updateUpdateChannel: (channel: 'stable' | 'beta') =>
                 ipcRenderer.invoke('updateUpdateChannel', channel),
             updateIdleThreshold: (thresholdMinutes: number) =>

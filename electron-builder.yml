@@ -16,14 +16,22 @@ asarUnpack:
 extraResources:
     - from: drizzle
       to: drizzle
-    - from: build/vc_redist.arm64.exe
-      to: vc_redist.arm64.exe
-      filter:
-          - '**/*'
 win:
     executableName: remoteworking
     target:
         - nsis
+    # Windows-only. `fileMatcher.getFileMatchers` merges a platform-level
+    # `extraResources` with the global one, so this lands in the Windows output
+    # only - which is where build/installer.nsh runs it from `resources/`. It
+    # used to be global, which put an 11 MB PE executable inside every macOS
+    # bundle (Contents/Resources/vc_redist.arm64.exe), got a codesign signature
+    # stamped on it, inflated every auto-update, and is exactly the kind of file
+    # Apple's notarization rejects.
+    extraResources:
+        - from: build/vc_redist.arm64.exe
+          to: vc_redist.arm64.exe
+          filter:
+              - '**/*'
 nsis:
     include: build/installer.nsh
     artifactName: ${name}-setup-${arch}.${ext}
@@ -37,7 +45,33 @@ nsis:
 # name (an arm64 mac must match an arm64 zip, and must never install the x64
 # one when both are listed in latest-mac.yml).
 mac:
-    entitlementsInherit: build/entitlements.mac.plist
+    # Both keys are spelled out because they are not the same file for the same
+    # thing. MacTargetHelper.getEntitlements picks `entitlements` for the .app
+    # itself and `entitlementsInherit` for everything inside it (Electron
+    # Framework, the GPU/Renderer/Plugin helpers, each Mach-O under Contents/).
+    # With only `entitlementsInherit` set, the main bundle fell through to
+    # electron-builder's built-in template and build/entitlements.mac.plist
+    # applied to the nested binaries only.
+    entitlements: build/entitlements.mac.plist
+    entitlementsInherit: build/entitlements.mac.inherit.plist
+    # macOS builds are published unsigned on purpose: the app is distributed
+    # from the GitHub release only, and signing/notarization need a paid Apple
+    # Developer ID certificate. `identity: null` is the supported knob -
+    # macPackager.ts treats a null qualifier as "do not sign" through
+    # MacTargetHelper.handleNullIdentity() instead of searching Keychain for a
+    # "Developer ID Application" identity and failing on it. The consequence is
+    # spelled out in README.md (Gatekeeper "Open Anyway") and in the release
+    # notes: no automatic updates on macOS, because Squirrel.Mac refuses to
+    # install an update into an app that carries no signature - the updater is
+    # switched off there in src/main/autoUpdater.ts.
+    #
+    # Keeping the entitlements files costs nothing and means a certificate added
+    # later signs with hardened runtime straight away. To re-enable signing,
+    # delete this key: with no explicit identity, electron-builder imports
+    # CSC_LINK and signs with whatever "Developer ID Application" it finds - and
+    # src/main/updatableRelease.ts stops treating macOS as unsigned, which turns
+    # automatic updates back on there too.
+    identity: null
     target: default
     artifactName: ${name}-${arch}.${ext}
     extendInfo:

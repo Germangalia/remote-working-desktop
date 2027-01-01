@@ -44,6 +44,7 @@ import { registerAppIconHandlers } from './appIcons'
 import { registerXWinExtensionHandlers } from './xWinExtension'
 import { registerActivityRuleHandlers } from './rules'
 import { getActivityTrackingSupport } from './activityTrackingSupport'
+import { getReleasesUrl, getUpdatableReleaseStatusCached } from './updatableRelease'
 import { registerLocalApiIpcHandler, startLocalApiServer, stopLocalApiServer } from './localApi'
 import { registerOauthIpcHandlers, armSessionExpiryTimer } from './oauth/ipc'
 import { getAuthStatus } from './oauth/session'
@@ -221,6 +222,18 @@ app.whenReady().then(async () => {
 
     // Activity tracking platform support check
     ipcMain.handle('getActivityTrackingSupport', () => getActivityTrackingSupport())
+
+    // Whether electron-updater may run here, and why not when it may not. The
+    // renderer hides the update controls from this: an unsigned macOS build cannot
+    // update itself, so Settings points at the GitHub release instead.
+    ipcMain.handle('getUpdateSupport', () => {
+        const status = getUpdatableReleaseStatusCached(app)
+        return {
+            automaticUpdatesSupported: status.automaticUpdatesSupported,
+            reason: status.reason,
+            releasesUrl: status.automaticUpdatesSupported ? '' : getReleasesUrl(),
+        }
+    })
 
     ipcMain.handle('getAppVersion', () => app.getVersion())
 
