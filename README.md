@@ -17,6 +17,28 @@ Download the latest versions:
 
 You can find the latest versions [here](https://github.com/Germangalia/remote-working-desktop/releases). On Linux a [Flatpak](https://flatpak.org/) is also built on every release - see [build/flatpak](./build/flatpak).
 
+## First launch on macOS
+
+The macOS builds are **not code-signed**. There is no Apple Developer account behind this project, and signing is a paid yearly subscription, so the choice was to publish the app here rather than not publish it at all. Two things follow, and both are worth knowing before you download anything.
+
+**The first launch is blocked, on purpose, by macOS.** Because the app has no signature and was downloaded from the internet, Gatekeeper stops it:
+
+> Apple cannot check "Remote Working" for malicious software
+
+That alert is macOS doing its job on an unidentified app - it is not a report about this one. Approve the app once and it launches normally afterwards:
+
+1.  Try to open the app, so macOS has something to complain about, and click **Done** on the alert.
+2.  Open the Apple menu > **System Settings** > **Privacy & Security**, scroll to the **Security** section.
+3.  Click **Open Anyway** next to the "Remote Working" entry, then **Open** on the warning that appears again. Enter your login password if asked.
+
+macOS saves the app as an exception, so this is one click per downloaded version, not one per launch. The **Open Anyway** button only shows up for about an hour after you tried to open the app - if it is not there, try opening it again and look right after.
+
+Apple's own walkthrough is [here](https://support.apple.com/guide/mac-help/open-an-unidentified-application-mac-h40616) ([and the alert itself](https://support.apple.com/en-us/102445)).
+
+**Automatic updates are off on macOS, and Settings says so.** Squirrel.Mac - the updater Electron uses on macOS - will not install an update into an app that carries no real signature. Rather than fail in the middle of an update, the app inspects its own signature at startup and turns the updater off when it finds none: no update checks, no downloads, no "Restart & Update". The Updates section of Settings shows the current version, why automatic updates are unavailable, and a link to the [releases page](https://github.com/Germangalia/remote-working-desktop/releases).
+
+That is the whole cost of not paying Apple. Update by downloading the new `.dmg` here, like you did for the first version. On Windows and Linux, automatic updates work as usual.
+
 ## Setup
 
 Nothing to configure. The app owns one account on your machine, created the first time it starts, and it answers its own API calls: the main process starts an HTTP server on `127.0.0.1` (a free port, chosen by the OS) and hands its base URL to every window it opens. There is no login screen, no token, no third-party service and no credential anywhere in the repository - requests never leave the computer.
