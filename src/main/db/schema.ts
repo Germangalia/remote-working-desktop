@@ -350,6 +350,56 @@ export const tags = sqliteTable(
 export type Tag = typeof tags.$inferSelect
 export type NewTag = typeof tags.$inferInsert
 
+/**
+ * A configured task-provider connector (Jira, Trello, Odoo, GitHub, Notion,
+ * Planner, or a self-hosted/custom service). Credentials are stored encrypted
+ * with Electron safeStorage when the OS keychain is available. Each workspace
+ * points at a concrete service + board and the user whose issues matter to us.
+ */
+export type WorkspaceProvider =
+    | 'jira'
+    | 'trello'
+    | 'odoo'
+    | 'github'
+    | 'notion'
+    | 'planner'
+    | 'custom'
+
+export type WorkspaceAuthType = 'token' | 'basic' | 'oauth' | 'none'
+
+export type WorkspaceBoardType = 'scrum' | 'kanban' | 'list' | 'none'
+
+export const workspaces = sqliteTable('workspaces', {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+        .notNull()
+        .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    provider: text('provider').$type<WorkspaceProvider>().notNull(),
+    baseUrl: text('base_url'), // Provider base URL for self-hosted / web APIs
+    authType: text('auth_type').$type<WorkspaceAuthType>().notNull().default('token'),
+    // Encrypted credential blob (JSON) held by safeStorage or base64 when the
+    // keychain is unavailable. Never read back in plaintext.
+    credentials: text('credentials'),
+    // The user whose assigned issues this workspace should load.
+    assignee: text('assignee'),
+    boardType: text('board_type').$type<WorkspaceBoardType>().notNull().default('kanban'),
+    boardId: text('board_id'), // Provider board / project / space identifier
+    // Opaque cursor the connector can use to resume incremental syncs.
+    syncCursor: text('sync_cursor'),
+    lastSyncedAt: text('last_synced_at'),
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+    updatedAt: text('updated_at')
+        .notNull()
+        .$defaultFn(() => new Date().toISOString()),
+})
+
+export type Workspace = typeof workspaces.$inferSelect
+export type NewWorkspace = typeof workspaces.$inferInsert
+
 export const tasks = sqliteTable(
     'tasks',
     {
@@ -357,6 +407,28 @@ export const tasks = sqliteTable(
         organizationId: text('organization_id')
             .notNull()
             .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        // Workspace connector this task comes from (null for plain local tasks).
+        workspaceId: text('workspace_id').references(() => workspaces.id, {
+            onDelete: 'set null',
+        }),
+        // Provider-side identity + link so we can map back to the remote issue.
+        externalId: text('external_id'),
+        externalKey: text('external_key'),
+        externalUrl: text('external_url'),
+        // Subtask support: parent's local task id, or null for top-level issues.
+        parentTaskId: text('parent_task_id').references(() => tasks.id, { onDelete: 'cascade' }),
+        // Who the issue is assigned to, plus whether that is the signed-in user.
+        assignee: text('assignee'),
+        isAssignedToMe: integer('is_assigned_to_me', { mode: 'boolean' })
+            .notNull()
+            .default(false),
+        // Current provider status (e.g. open / in_progress / done).
+        status: text('status').notNull().default('open'),
+        // Scrum board position, where the provider has one.
+        sprintId: text('sprint_id'),
+        boardColumn: text('board_column'),
+        // Last time the connector refreshed this row.
+        lastSyncedAt: text('last_synced_at'),
         projectId: text('project_id')
             .notNull()
             .references(() => projects.id, { onDelete: 'cascade' }),
@@ -373,6 +445,9 @@ export const tasks = sqliteTable(
     (table) => [
         index('idx_tasks_organization').on(table.organizationId),
         index('idx_tasks_project').on(table.projectId),
+        index('idx_tasks_workspace').on(table.workspaceId),
+        index('idx_tasks_status').on(table.status),
+        index('idx_tasks_last_synced').on(table.lastSyncedAt),
     ]
 )
 
@@ -441,3 +516,143 @@ export const timeEntries = sqliteTable(
 
 export type TimeEntryRow = typeof timeEntries.$inferSelect
 export type NewTimeEntryRow = typeof timeEntries.$inferInsert
+
+/* ------------------------------------------------------------------------ *
+ * Work sessions and evidence
+ *
+ * When the user selects a task and starts working, the app opens a work
+ * session: a bounded interval during which window activity and a screenshot
+ * every 10 minutes are recorded. Closing the session (timer stopped, task
+ * switched, or the app quits with an open session) finalizes it. When a task
+ * is finished, its sessions, screenshots and any attached evidence are sent
+ * back to the provider as work logs + comments.
+ * ------------------------------------------------------------------------ */
+
+export type SessionEndReason = 'stopped' | 'switched' | 'break' | 'quit' | 'orphan'
+
+export const workSessions = sqliteTable(
+    'work_sessions',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        taskId: text('task_id')
+            .notNull()
+            .references(() => tasks.id, { onDelete: 'cascade' }),
+        timeEntryId: text('time_entry_id'),
+        startedAt: text('started_at').notNull(), // UTC ISO
+        endedAt: text('ended_at'), // Null while the session is still running
+        durationSeconds: integer('duration_seconds'),
+        endReason: text('end_reason').$type<SessionEndReason>(),
+        summary: text('summary'),
+        // Provider worklog id once the report upload succeeded.
+        remoteWorklogId: text('remote_worklog_id'),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [
+        index('idx_work_sessions_task').on(table.taskId),
+        index('idx_work_sessions_org').on(table.organizationId),
+        index('idx_work_sessions_started').on(table.startedAt),
+    ]
+)
+
+export type WorkSession = typeof workSessions.$inferSelect
+export type NewWorkSession = typeof workSessions.$inferInsert
+
+/** One screenshot captured during a work session (default every 10 minutes). */
+export const sessionScreenshots = sqliteTable(
+    'session_screenshots',
+    {
+        id: integer('id').primaryKey({ autoIncrement: true }),
+        sessionId: text('session_id')
+            .notNull()
+            .references(() => workSessions.id, { onDelete: 'cascade' }),
+        taskId: text('task_id')
+            .notNull()
+            .references(() => tasks.id, { onDelete: 'cascade' }),
+        takenAt: text('taken_at').notNull(), // UTC ISO
+        filePath: text('file_path').notNull(),
+        displayId: integer('display_id'),
+        width: integer('width'),
+        height: integer('height'),
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [index('idx_session_screenshots_session').on(table.sessionId)]
+)
+
+export type SessionScreenshot = typeof sessionScreenshots.$inferSelect
+export type NewSessionScreenshot = typeof sessionScreenshots.$inferInsert
+
+export type EvidenceType = 'file' | 'note'
+
+export const taskEvidences = sqliteTable(
+    'task_evidences',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        taskId: text('task_id')
+            .notNull()
+            .references(() => tasks.id, { onDelete: 'cascade' }),
+        sessionId: text('session_id').references(() => workSessions.id, {
+            onDelete: 'set null',
+        }),
+        type: text('type').$type<EvidenceType>().notNull(),
+        // File evidence
+        filePath: text('file_path'),
+        fileName: text('file_name'),
+        mimeType: text('mime_type'),
+        sizeBytes: integer('size_bytes'),
+        // Descriptive text for the attachment
+        description: text('description'),
+        uploadedAt: text('uploaded_at'), // When the report upload sent it
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [index('idx_task_evidences_task').on(table.taskId)]
+)
+
+export type TaskEvidence = typeof taskEvidences.$inferSelect
+export type NewTaskEvidence = typeof taskEvidences.$inferInsert
+
+export type ReportStatus = 'pending' | 'sending' | 'sent' | 'failed'
+
+export const taskReports = sqliteTable(
+    'task_reports',
+    {
+        id: text('id').primaryKey(),
+        organizationId: text('organization_id')
+            .notNull()
+            .references(() => localOrganizations.id, { onDelete: 'cascade' }),
+        taskId: text('task_id')
+            .notNull()
+            .references(() => tasks.id, { onDelete: 'cascade' }),
+        status: text('status').$type<ReportStatus>().notNull().default('pending'),
+        lastError: text('last_error'),
+        sentAt: text('sent_at'),
+        remoteResult: text('remote_result'), // JSON string from the provider
+        createdAt: text('created_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+        updatedAt: text('updated_at')
+            .notNull()
+            .$defaultFn(() => new Date().toISOString()),
+    },
+    (table) => [index('idx_task_reports_task').on(table.taskId)]
+)
+
+export type TaskReport = typeof taskReports.$inferSelect
+export type NewTaskReport = typeof taskReports.$inferInsert
