@@ -28,11 +28,23 @@ interface ReleaseAsset {
     browserDownloadUrl: string
 }
 
+interface GitHubReleaseAsset {
+    name: string
+    browser_download_url: string
+}
+
 interface ReleaseApiResponse {
     tag_name: string
     draft?: boolean
     prerelease?: boolean
-    assets?: ReleaseAsset[]
+    assets?: GitHubReleaseAsset[]
+}
+
+function mapAssets(assets: GitHubReleaseAsset[] | undefined): ReleaseAsset[] {
+    return (assets ?? []).map((asset) => ({
+        name: asset.name,
+        browserDownloadUrl: asset.browser_download_url,
+    }))
 }
 
 /**
@@ -158,7 +170,7 @@ export async function fetchLatestRelease(
     if (latest.ok) {
         const release = (await latest.json()) as ReleaseApiResponse
         if (!release.draft && release.tag_name) {
-            return { version: normalizeVersion(release.tag_name), assets: release.assets ?? [] }
+            return { version: normalizeVersion(release.tag_name), assets: mapAssets(release.assets) }
         }
     }
 
@@ -172,7 +184,7 @@ export async function fetchLatestRelease(
         if (release.draft || !release.tag_name) continue
         const candidate = {
             version: normalizeVersion(release.tag_name),
-            assets: release.assets ?? [],
+            assets: mapAssets(release.assets),
         }
         if (newest === null || compareVersions(candidate.version, newest.version) > 0) {
             newest = candidate
@@ -318,6 +330,9 @@ export function registerReleaseCheckHandlers(): void {
     ipcMain.handle('getReleaseCheckResult', () => getLastReleaseCheck())
 }
 
-function isProjectReleaseUrl(url: string): boolean {
-    return url.startsWith(`https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`)
+function isProjectReleaseUrl(url: string | undefined): boolean {
+    return (
+        typeof url === 'string' &&
+        url.startsWith(`https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/download/`)
+    )
 }

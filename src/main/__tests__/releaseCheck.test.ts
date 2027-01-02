@@ -56,6 +56,18 @@ function asset(name: string, url = `${RELEASES_PREFIX}v0.0.71/${name}`) {
     return { name, browserDownloadUrl: url }
 }
 
+/** GitHub's API spells the asset URL `browser_download_url`; the code maps it. */
+function apiAsset(name: string, url = `${RELEASES_PREFIX}v0.0.71/${name}`) {
+    return { name, browser_download_url: url }
+}
+
+function everyApiAsset() {
+    return EVERY_ASSET.map((item) => ({
+        name: item.name,
+        browser_download_url: item.browserDownloadUrl,
+    }))
+}
+
 /** A copy, so no test can reach into another test's asset list. */
 function everyAsset() {
     return EVERY_ASSET.map((item) => ({ ...item }))
@@ -193,7 +205,7 @@ describe('runReleaseCheck', () => {
         const fetchImpl = fetchWith({
             latest: {
                 ok: true,
-                body: { tag_name: 'v0.0.71', draft: false, assets: everyAsset() },
+                body: { tag_name: 'v0.0.71', draft: false, assets: everyApiAsset() },
             },
         })
 
@@ -216,7 +228,7 @@ describe('runReleaseCheck', () => {
         mocks.version = '0.0.71'
         const window = windowSpy()
         const fetchImpl = fetchWith({
-            latest: { ok: true, body: { tag_name: 'v0.0.71', assets: everyAsset() } },
+            latest: { ok: true, body: { tag_name: 'v0.0.71', assets: everyApiAsset() } },
         })
 
         const result = await runReleaseCheck('startup', fetchImpl)
@@ -233,7 +245,7 @@ describe('runReleaseCheck', () => {
             list: {
                 ok: true,
                 body: [
-                    { tag_name: 'v0.0.71-beta.13', prerelease: true, assets: everyAsset() },
+                    { tag_name: 'v0.0.71-beta.13', prerelease: true, assets: everyApiAsset() },
                     { tag_name: 'v0.0.71-beta.2', prerelease: true },
                 ],
             },
@@ -251,7 +263,7 @@ describe('runReleaseCheck', () => {
         const fetchImpl = fetchWith({
             latest: {
                 ok: true,
-                body: { tag_name: 'v0.0.71', assets: [asset('remoteworking-x86_64.AppImage')] },
+                body: { tag_name: 'v0.0.71', assets: [apiAsset('remoteworking-x86_64.AppImage')] },
             },
         })
 
@@ -270,7 +282,7 @@ describe('runReleaseCheck', () => {
                 body: {
                     tag_name: 'v0.0.71',
                     assets: EVERY_ASSET.map((a) =>
-                        asset(a.name, 'https://mirror.example.com/remote-working-desktop.dmg')
+                        apiAsset(a.name, 'https://mirror.example.com/remote-working-desktop.dmg')
                     ),
                 },
             },
@@ -307,7 +319,7 @@ describe('runReleaseCheck', () => {
 
     it('remembers the last answer for the renderer to read back', async () => {
         const found = fetchWith({
-            latest: { ok: true, body: { tag_name: 'v0.0.71', assets: everyAsset() } },
+            latest: { ok: true, body: { tag_name: 'v0.0.71', assets: everyApiAsset() } },
         })
         const broken = fetchWith({ latest: { ok: false }, list: { ok: false } })
 
@@ -336,7 +348,7 @@ describe('registerReleaseCheckHandlers', () => {
     it('answers getReleaseCheckResult from the memo, with no new request', async () => {
         registerReleaseCheckHandlers()
         const fetchImpl = fetchWith({
-            latest: { ok: true, body: { tag_name: 'v0.0.71', assets: everyAsset() } },
+            latest: { ok: true, body: { tag_name: 'v0.0.71', assets: everyApiAsset() } },
         })
         await runReleaseCheck('startup', fetchImpl)
 
