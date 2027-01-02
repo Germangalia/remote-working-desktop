@@ -4,16 +4,16 @@ Desktop application for Remote Working - track your time on macOS, Windows and L
 
 Download the latest versions:
 
--   macOS (Apple Silicon): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-arm64.dmg)
--   macOS (Intel): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-x64.dmg)
--   Windows (ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-setup-arm64.exe)
--   Windows (x64): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-setup-x64.exe)
--   Linux (deb, ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-arm64.deb)
--   Linux (deb, x86): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-amd64.deb)
--   Linux (RPM, ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-aarch64.rpm)
--   Linux (RPM, x86): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-x86_64.rpm)
--   Linux (tar.gz, ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-arm64.tar.gz)
--   Linux (tar.gz, x86): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-x64.tar.gz)
+- macOS (Apple Silicon): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-arm64.dmg)
+- macOS (Intel): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-x64.dmg)
+- Windows (ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-setup-arm64.exe)
+- Windows (x64): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-setup-x64.exe)
+- Linux (deb, ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-arm64.deb)
+- Linux (deb, x86): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-amd64.deb)
+- Linux (RPM, ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-aarch64.rpm)
+- Linux (RPM, x86): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-x86_64.rpm)
+- Linux (tar.gz, ARM): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-arm64.tar.gz)
+- Linux (tar.gz, x86): [Download](https://github.com/Germangalia/remote-working-desktop/releases/latest/download/remoteworking-x64.tar.gz)
 
 You can find the latest versions [here](https://github.com/Germangalia/remote-working-desktop/releases). On Linux a [Flatpak](https://flatpak.org/) is also built on every release - see [build/flatpak](./build/flatpak).
 
@@ -35,16 +35,18 @@ macOS saves the app as an exception, so this is one click per downloaded version
 
 Apple's own walkthrough is [here](https://support.apple.com/guide/mac-help/open-an-unidentified-application-mac-h40616) ([and the alert itself](https://support.apple.com/en-us/102445)).
 
-**Automatic updates are off on macOS, and Settings says so.** Squirrel.Mac - the updater Electron uses on macOS - will not install an update into an app that carries no real signature. Rather than fail in the middle of an update, the app inspects its own signature at startup and turns the updater off when it finds none: no update checks, no downloads, no "Restart & Update". The Updates section of Settings shows the current version, why automatic updates are unavailable, and a link to the [releases page](https://github.com/Germangalia/remote-working-desktop/releases).
+**Automatic updates are off on macOS, and Settings says so.** Squirrel.Mac - the updater Electron uses on macOS - will not install an update into an app that carries no real signature. Rather than fail in the middle of an update, the app inspects its own signature at startup and turns the updater off when it finds none.
 
-That is the whole cost of not paying Apple. Update by downloading the new `.dmg` here, like you did for the first version. On Windows and Linux, automatic updates work as usual.
+The Updates section of Settings shows the current version and includes a "Check for update" button. When you click it, the app asks GitHub for the newest published release; if one is available, it shows the version and a direct download link for your platform. On Windows and Linux, automatic updates work as usual.
+
+That is the whole cost of not paying Apple. Update by downloading the new `.dmg` here, like you did for the first version. The app also looks for a new release on its own every time it starts and every time you sign in, so a freshly published version is usually a "Check for update" click away.
 
 ## Setup
 
 Nothing to configure. The app owns one account on your machine, created the first time it starts, and it answers its own API calls: the main process starts an HTTP server on `127.0.0.1` (a free port, chosen by the OS) and hands its base URL to every window it opens. There is no login screen, no token, no third-party service and no credential anywhere in the repository - requests never leave the computer.
 
--   **Where the data lives** - a SQLite file in the app's user data directory (`remoteworking.db`): `~/Library/Application Support/Remote Working Desktop` on macOS, `%APPDATA%\Remote Working Desktop` on Windows, `~/.config/Remote Working Desktop` on Linux (in `npm run dev` the directory is the package name, `remoteworking`). Back that file up and the whole app is backed up.
--   **Crash reporting** - off unless you set `SENTRY_DSN` (plus `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` if you also want sourcemap uploads). With no DSN set nothing is reported, and the upstream project's DSN is deliberately not shipped.
+- **Where the data lives** - a SQLite file in the app's user data directory (`remoteworking.db`): `~/Library/Application Support/Remote Working Desktop` on macOS, `%APPDATA%\Remote Working Desktop` on Windows, `~/.config/Remote Working Desktop` on Linux (in `npm run dev` the directory is the package name, `remoteworking`). Back that file up and the whole app is backed up.
+- **Crash reporting** - off unless you set `SENTRY_DSN` (plus `SENTRY_AUTH_TOKEN`, `SENTRY_ORG` and `SENTRY_PROJECT` if you also want sourcemap uploads). With no DSN set nothing is reported, and the upstream project's DSN is deliberately not shipped.
 
 ## Development Setup
 
