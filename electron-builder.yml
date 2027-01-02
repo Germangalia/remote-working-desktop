@@ -101,7 +101,7 @@ linux:
     desktop:
         entry:
             Name: Remote Working Desktop
-    maintainer: Remote Working Desktop <hello@remoteworking.io>
+    maintainer: German Galia Beltran <ggalia84@gmail.com>
     category: Utility
 deb:
     depends:

@@ -4,11 +4,11 @@
     "description": "Remote Working Desktop - track your time from anywhere",
     "main": "./out/main/index.js",
     "author": {
-        "name": "Remote Working",
-        "email": "hello@remoteworking.io",
-        "url": "https://remoteworking.io"
+        "name": "German Galia Beltran",
+        "email": "ggalia84@gmail.com",
+        "url": "https://github.com/Germangalia/remote-working-desktop"
     },
-    "homepage": "https://remoteworking.io",
+    "homepage": "https://github.com/Germangalia/remote-working-desktop",
     "type": "module",
     "scripts": {
         "format": "prettier --write './**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts,vue}'",
