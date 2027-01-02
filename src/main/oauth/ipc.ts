@@ -1,6 +1,7 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import { getMainWindow } from '../mainWindow'
 import { runUpdateCheck } from '../autoUpdater'
+import { runReleaseCheck } from '../releaseCheck'
 import {
     getAuthStatus,
     startLogin,
@@ -83,6 +84,9 @@ export function registerOauthIpcHandlers(): void {
                 // Login is one of the automatic update triggers. Silent: a check the
                 // user never asked for must not surface an error on the way in.
                 void runUpdateCheck('login')
+                // ...and the one that still runs when electron-updater is off, so a
+                // sign-in on an unsigned macOS build learns about a new release too.
+                void runReleaseCheck('login')
             }
             return { success: true, data: result }
         } catch (error) {

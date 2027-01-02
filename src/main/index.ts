@@ -45,6 +45,7 @@ import { registerXWinExtensionHandlers } from './xWinExtension'
 import { registerActivityRuleHandlers } from './rules'
 import { getActivityTrackingSupport } from './activityTrackingSupport'
 import { getReleasesUrl, getUpdatableReleaseStatusCached } from './updatableRelease'
+import { registerReleaseCheckHandlers, runReleaseCheck } from './releaseCheck'
 import { registerLocalApiIpcHandler, startLocalApiServer, stopLocalApiServer } from './localApi'
 import { registerOauthIpcHandlers, armSessionExpiryTimer } from './oauth/ipc'
 import { getAuthStatus } from './oauth/session'
@@ -219,6 +220,7 @@ app.whenReady().then(async () => {
     registerXWinExtensionHandlers()
     registerActivityRuleHandlers()
     registerOauthIpcHandlers()
+    registerReleaseCheckHandlers()
 
     // Activity tracking platform support check
     ipcMain.handle('getActivityTrackingSupport', () => getActivityTrackingSupport())
@@ -273,6 +275,10 @@ app.whenReady().then(async () => {
     getAuthStatus()
         .then((status) => armSessionExpiryTimer(status.sessionExpiresAt))
         .catch((error) => console.error('Failed to arm session expiry timer:', error))
+
+    // A newer published release, looked up on startup. This is the check that
+    // still runs on a build whose updater is off — see releaseCheck.ts.
+    void runReleaseCheck('startup')
 
     // handles shutdowns on windows and makes sure everything is stored
     // and shut down correctly via before-quit

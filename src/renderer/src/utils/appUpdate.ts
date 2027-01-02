@@ -27,6 +27,70 @@ export const automaticUpdatesReason = ref('')
 export const releasesUrl = ref('')
 
 /**
+ * What the GitHub release check found, for a build that cannot update itself.
+ * Kept apart from `updateReady`: that one means "a file is on disk and electron-updater
+ * will install it", and nothing is ever on disk here. This is a published release
+ * and a link to it, so mixing the two would put a Restart & Update button on a
+ * build that has no updater to press.
+ */
+export const releaseLatestVersion = ref<string | null>(null)
+export const releaseUpdateAvailable = ref(false)
+export const releaseDownloadUrl = ref('')
+/** Set while Settings waits on GitHub for the manual check. */
+export const checkingRelease = ref(false)
+/**
+ * Set when a check the user asked for could not answer. A background check that
+ * fails stays silent; a click deserves to know that nothing was found rather than
+ * looking like the app is up to date.
+ */
+export const releaseCheckError = ref('')
+
+function applyReleaseCheck(result: {
+    latestVersion?: string
+    updateAvailable: boolean
+    downloadUrl?: string
+}) {
+    releaseLatestVersion.value = result.latestVersion ?? null
+    releaseUpdateAvailable.value = result.updateAvailable
+    releaseDownloadUrl.value = result.downloadUrl ?? ''
+    releaseCheckError.value = ''
+}
+
+/**
+ * Read the answer a startup or login check already got, without asking GitHub again.
+ * Settings calls this when it opens: the check fired before the window existed, and
+ * re-running it just to fill in one line would hit GitHub on every visit.
+ *
+ * A failed background check is not applied: there is nothing to show for it, and a
+ * version an earlier check found should not vanish because GitHub timed out at boot.
+ */
+export async function loadLastReleaseCheck() {
+    const result = await window.electronAPI.getReleaseCheckResult()
+    if (result?.success) applyReleaseCheck(result)
+}
+
+/**
+ * Ask GitHub for the newest release, from the button in Settings. Returns whether
+ * a newer one exists, so the caller can keep the button honest about what it found.
+ */
+export async function checkForNewRelease() {
+    if (checkingRelease.value) return releaseUpdateAvailable.value
+    checkingRelease.value = true
+    releaseCheckError.value = ''
+    try {
+        const result = await window.electronAPI.checkForNewRelease()
+        if (result?.success) {
+            applyReleaseCheck(result)
+        } else {
+            releaseCheckError.value = result?.error || 'Could not check GitHub for a new release.'
+        }
+        return releaseUpdateAvailable.value
+    } finally {
+        checkingRelease.value = false
+    }
+}
+
+/**
  * What a ready update says about how it will land. The download happened under
  * whatever preference was set then, so the wording has to follow that snapshot
  * rather than the switch as it stands now. Both surfaces (the sidebar popover and
@@ -70,6 +134,13 @@ export function initializeAppUpdateState() {
     // A failed install leaves the app running, so allow another attempt.
     window.electronAPI.onAutoUpdaterError(async () => {
         installingUpdate.value = false
+    })
+
+    // A startup or login check that found a published release. It arrives while the
+    // app is already open, so it lands in the same state Settings reads back.
+    window.electronAPI.onUpdateAvailableFromGitHub((info) => {
+        applyReleaseCheck(info)
+        if (info.releasesUrl) releasesUrl.value = info.releasesUrl
     })
 
     // Ask the main process whether this install can update itself at all. On a

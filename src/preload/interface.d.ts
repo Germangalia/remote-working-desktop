@@ -24,6 +24,21 @@ export interface DownloadedUpdate {
     installsAutomatically: boolean
 }
 
+/**
+ * What the GitHub release check found. Unlike `DownloadedUpdate` nothing is on
+ * disk here: `downloadUrl` is a link to the published installer, and installing it
+ * stays the user's own doing.
+ */
+export interface ReleaseCheckResult {
+    success: boolean
+    currentVersion: string
+    latestVersion?: string
+    updateAvailable: boolean
+    downloadUrl?: string
+    releasesUrl: string
+    error?: string
+}
+
 export interface WindowActivityStats {
     appName: string
     url: string | null
@@ -223,6 +238,27 @@ export interface IElectronAPI {
         reason: string
         releasesUrl: string
     }>
+    /**
+     * Ask GitHub for the newest published release. The manual button in Settings,
+     * and the only update path on a build where electron-updater is switched off —
+     * it never downloads or installs anything.
+     */
+    checkForNewRelease: () => Promise<ReleaseCheckResult>
+    /** The startup check's answer, or null when it has not finished (or ran at all). */
+    getReleaseCheckResult: () => Promise<ReleaseCheckResult | null>
+    /**
+     * A startup or login check found a newer published release.
+     * Returns a cleanup function that removes the listener.
+     */
+    onUpdateAvailableFromGitHub: (
+        callback: (info: {
+            currentVersion: string
+            latestVersion?: string
+            updateAvailable: boolean
+            downloadUrl?: string
+            releasesUrl: string
+        }) => void
+    ) => () => void
     updateUpdateChannel: (channel: UpdateChannel) => Promise<{ success: boolean; error?: string }>
     updateIdleThreshold: (thresholdMinutes: number) => void
     updateIdleDetectionEnabled: (enabled: boolean) => void

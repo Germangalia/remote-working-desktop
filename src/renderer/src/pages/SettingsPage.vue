@@ -33,8 +33,15 @@ import {
 import {
     automaticUpdatesReason,
     automaticUpdatesSupported,
-    installingUpdate,
+    checkForNewRelease,
+    checkingRelease,
     installUpdate,
+    installingUpdate,
+    loadLastReleaseCheck,
+    releaseCheckError,
+    releaseDownloadUrl,
+    releaseLatestVersion,
+    releaseUpdateAvailable,
     releasesUrl,
     updateInstallMessage,
     updatePreferenceChanged,
@@ -576,6 +583,9 @@ onMounted(async () => {
     appVersion.value = await window.electronAPI.getAppVersion()
 
     await Promise.allSettled([
+        // Whatever the startup or sign-in release check already found. It is a read
+        // of the main process's last answer, not a new request to GitHub.
+        loadLastReleaseCheck(),
         // The masked Google client id, when credentials are already configured.
         loadOauthClientIdHint(),
         // The gate only, so the reset row can say whether anything is enrolled.
@@ -913,14 +923,57 @@ watch(activityTrackingEnabled, (enabled) => {
                     A macOS build published without a code signature cannot update
                     itself: Squirrel.Mac refuses to install an update into an unsigned
                     app. The main process says so through getUpdateSupport, and the
-                    release page replaces the controls.
+                    release page replaces the controls. What replaces them is the
+                    release check (releaseCheck.ts): it still runs on startup and on
+                    sign-in, so a new release is noticed without the updater, and the
+                    button below is the same question asked on purpose. It points at a
+                    file; installing it stays the user's own doing.
                 -->
-                <div v-else-if="!automaticUpdatesSupported" class="space-y-2 px-4 py-3 text-sm">
+                <div v-else-if="!automaticUpdatesSupported" class="space-y-3 px-4 py-3 text-sm">
                     <div v-if="appVersion" class="text-muted-foreground">
                         Current version: {{ appVersion }}
                     </div>
                     <div class="text-yellow-700 dark:text-yellow-200">
                         {{ automaticUpdatesReason }}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <SecondaryButton :disabled="checkingRelease" @click="checkForNewRelease">
+                            <div class="flex items-center">
+                                <LoadingSpinner v-if="checkingRelease"></LoadingSpinner>
+                                <span>{{
+                                    checkingRelease ? 'Checking...' : 'Check for update'
+                                }}</span>
+                            </div>
+                        </SecondaryButton>
+                        <!-- One line, whichever case it reports: a failed check says so
+                             in error colour, a newer release offers the download, and
+                             "nothing newer" is neutral. Before the first check nothing
+                             is shown, because an answer nobody asked for is not yet
+                             something to report. -->
+                        <p v-if="releaseCheckError" class="text-sm text-error" role="alert">
+                            {{ releaseCheckError }}
+                        </p>
+                        <p
+                            v-else-if="releaseUpdateAvailable && releaseLatestVersion"
+                            class="text-sm text-text-primary"
+                            role="status">
+                            Version {{ releaseLatestVersion }} is published.
+                            <a
+                                v-if="releaseDownloadUrl"
+                                :href="releaseDownloadUrl"
+                                target="_blank"
+                                rel="noreferrer"
+                                class="text-sky-700 hover:underline dark:text-sky-300">
+                                Download it
+                            </a>
+                        </p>
+                        <p
+                            v-else-if="releaseLatestVersion"
+                            class="text-sm text-muted-foreground"
+                            role="status">
+                            No update available — {{ releaseLatestVersion }} is the newest published
+                            version.
+                        </p>
                     </div>
                     <a
                         v-if="releasesUrl"

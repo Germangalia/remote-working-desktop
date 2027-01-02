@@ -45,6 +45,34 @@ function stubUnsignedMacosUpdateSupport(electronApp: ElectronApplication) {
     })
 }
 
+/**
+ * Answer the release check without GitHub.
+ *
+ * Both handlers live in the main process, so everything else still runs for real:
+ * the preload bridge, the `appUpdate` state, the Settings line the answer lands
+ * in. Only what GitHub said is fixed here, and the lookup it would have performed
+ * is covered without a network in src/main/__tests__/releaseCheck.test.ts.
+ *
+ * `getReleaseCheckResult` answers null: the startup check is inert under E2E, so
+ * Settings starts with nothing to show and only the click produces a result.
+ */
+function stubReleaseCheck(electronApp: ElectronApplication) {
+    return electronApp.evaluate(({ ipcMain }) => {
+        ipcMain.removeHandler('getReleaseCheckResult')
+        ipcMain.handle('getReleaseCheckResult', () => null)
+        ipcMain.removeHandler('checkForNewRelease')
+        ipcMain.handle('checkForNewRelease', () => ({
+            success: true,
+            currentVersion: '0.0.70',
+            latestVersion: '9.9.9',
+            updateAvailable: true,
+            downloadUrl:
+                'https://github.com/Germangalia/remote-working-desktop/releases/download/v9.9.9/remoteworking-arm64.dmg',
+            releasesUrl: 'https://github.com/Germangalia/remote-working-desktop/releases',
+        }))
+    })
+}
+
 function getInstallOnQuit(electronApp: ElectronApplication): Promise<boolean> {
     return electronApp.evaluate(({ app }) => {
         const { createRequire } = process.getBuiltinModule('module')
@@ -59,6 +87,7 @@ test.describe('Update flow', () => {
         page,
     }) => {
         await stubUnsignedMacosUpdateSupport(electronApp)
+        await stubReleaseCheck(electronApp)
         // The answer is read once when the renderer starts up, so the page has to
         // load after the stub is in place.
         await page.reload()
@@ -84,6 +113,16 @@ test.describe('Update flow', () => {
         ).toHaveCount(0)
         await expect(page.getByText('Other versions…')).toHaveCount(0)
         await expect(page.getByTestId('sidebar-update-button')).toBeHidden()
+
+        // What stands in their place is a lookup the user starts. Clicking it shows
+        // the newest published version and the download for this platform, which is
+        // a plain link: the window handler opens it in the browser.
+        await page.getByRole('button', { name: 'Check for update' }).click()
+        await expect(page.getByText('Version 9.9.9 is published.')).toBeVisible()
+        await expect(page.getByRole('link', { name: 'Download it' })).toHaveAttribute(
+            'href',
+            'https://github.com/Germangalia/remote-working-desktop/releases/download/v9.9.9/remoteworking-arm64.dmg'
+        )
     })
 
     test('toggle before download controls whether that update installs on quit', async ({

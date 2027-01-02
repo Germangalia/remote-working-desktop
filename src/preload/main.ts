@@ -61,6 +61,17 @@ if (process.contextIsolated || true) {
                 ipcRenderer.send('updateTrayState', timeEntry, showTimer),
             updateAutoUpdater: () => ipcRenderer.send('updateAutoUpdater'),
             getUpdateSupport: () => ipcRenderer.invoke('getUpdateSupport'),
+            // The GitHub release check for a build whose updater is off: the manual
+            // button, the answer the startup check already got, and the download link.
+            checkForNewRelease: () => ipcRenderer.invoke('checkForNewRelease'),
+            getReleaseCheckResult: () => ipcRenderer.invoke('getReleaseCheckResult'),
+            // The download itself is a plain <a> in the page: mainWindow's
+            // setWindowOpenHandler already hands every link to the system browser.
+            onUpdateAvailableFromGitHub: (callback) => {
+                const listener = (_event, info) => callback(info)
+                ipcRenderer.on('updateAvailableFromGitHub', listener)
+                return () => ipcRenderer.removeListener('updateAvailableFromGitHub', listener)
+            },
             updateUpdateChannel: (channel: 'stable' | 'beta') =>
                 ipcRenderer.invoke('updateUpdateChannel', channel),
             updateIdleThreshold: (thresholdMinutes: number) =>
