@@ -27,6 +27,10 @@ import {
     updatePreferenceChanged,
     updateReady,
     updateVersion,
+    releaseUpdateAvailable,
+    releaseLatestVersion,
+    releaseDownloadUrl,
+    releasesUrl,
 } from '../utils/appUpdate.ts'
 
 const router = useRouter()
@@ -127,6 +131,49 @@ function navigateTo(path: string, event?: MouseEvent) {
                         <LoadingSpinner v-if="installingUpdate"></LoadingSpinner>
                         {{ installingUpdate ? 'Restarting...' : 'Restart & Update' }}
                     </PrimaryButton>
+                </PopoverContent>
+            </Popover>
+            <Popover v-else-if="releaseUpdateAvailable">
+                <PopoverTrigger asChild>
+                    <Button
+                        variant="ghost"
+                        data-testid="sidebar-release-update-button"
+                        class="relative mt-auto transition-colors text-text-tertiary w-9 h-9 [&_svg]:size-5">
+                        <ArrowDownTrayIcon class="w-16 h-16"></ArrowDownTrayIcon>
+                        <span
+                            data-testid="release-update-dot"
+                            class="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-blue-500"></span>
+                    </Button>
+                </PopoverTrigger>
+                <PopoverContent
+                    side="right"
+                    class="z-50 w-64 rounded-md border border-card-background-separator bg-card-background p-4 shadow-md">
+                    <div class="text-sm font-medium text-text-primary mb-1">
+                        Update{{ releaseLatestVersion ? ` ${releaseLatestVersion}` : '' }} available
+                    </div>
+                    <p class="text-xs text-muted-foreground mb-3">
+                        A new release is available on GitHub. Download it manually to update.
+                    </p>
+                    <a
+                        v-if="releaseDownloadUrl"
+                        :href="releaseDownloadUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="block w-full">
+                        <PrimaryButton class="w-full justify-center">
+                            Download
+                        </PrimaryButton>
+                    </a>
+                    <a
+                        v-else-if="releasesUrl"
+                        :href="releasesUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="block w-full">
+                        <PrimaryButton class="w-full justify-center">
+                            View Releases
+                        </PrimaryButton>
+                    </a>
                 </PopoverContent>
             </Popover>
         </div>

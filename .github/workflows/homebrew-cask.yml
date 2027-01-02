@@ -1,0 +1,69 @@
+# Update Homebrew Cask for Remote Working Desktop
+#
+# This workflow runs after a release is published and opens a PR or updates a
+# local tap formula. Since no dedicated tap repository exists yet, this workflow
+# generates a cask template and uploads it as an artifact for maintainers to use.
+# Once a homebrew tap repository is created, the push step can be enabled.
+
+name: Update Homebrew Cask
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  generate-cask:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Generate Cask formula
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          VERSION: ${{ github.event.release.tag_name }}
+        run: |
+          VERSION="${VERSION#v}"
+          echo "Generating Homebrew Cask for version $VERSION"
+
+          # Find macOS arm64 and x64 dmg download URLs from release assets
+          ARM64_URL=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.name | test("arm64\\.dmg$")) | .url' | head -1)
+          X64_URL=$(gh release view "$RELEASE_TAG" --json assets --jq '.assets[] | select(.name | test("(x64|\\.dmg$)")) | select(.name | test("arm64") | not) | .url' | head -1)
+
+          echo "arm64: $ARM64_URL"
+          echo "x64: $X64_URL"
+
+          mkdir -p cask
+          cat > cask/remote-working-desktop.rb <<EOF
+          cask "remote-working-desktop" do
+            arch arm: "arm64", intel: "x64"
+
+            version "$VERSION"
+            sha256 arm:   "PENDING_ARM64_SHA256",
+                   intel: "PENDING_X64_SHA256"
+
+            url "https://github.com/Germangalia/remote-working-desktop/releases/download/v#{version}/Remote-Working-Desktop-#{version}-#{arch}.dmg"
+            name "Remote Working Desktop"
+            desc "Track your time from anywhere"
+            homepage "https://github.com/Germangalia/remote-working-desktop"
+
+            app "Remote Working Desktop.app"
+
+            zap trash: [
+              "~/Library/Application Support/remoteworking",
+              "~/Library/Caches/remoteworking",
+            ]
+          end
+          EOF
+
+          cat cask/remote-working-desktop.rb
+
+      - name: Upload Cask template
+        uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-cask-${{ github.event.release.tag_name }}
+          path: cask/remote-working-desktop.rb
